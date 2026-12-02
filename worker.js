@@ -649,11 +649,21 @@ async function getRelatedMovies(env, url) {
   const list = raw ? JSON.parse(raw) : [];
   const current = list.find(m => String(m.id) === String(id));
   if (!current) return json({ items: [] });
-  const ranked = list.filter(m => String(m.id) !== String(id))
-    .map(m => ({ movie: m, score: titleSimilarity(current.title, m.title) }))
-    .filter(x => x.score >= 0.60)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12).map(x => x.movie);
+  const currentWords = new Set(String(current.title || "").toLowerCase()
+    .normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    .split(/\s+/).filter(w => w.length > 1));
+  const ranked = list.filter(m => m && String(m.id) !== String(id) && m.title)
+    .map(m => {
+      const words = new Set(String(m.title || "").toLowerCase()
+        .normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+        .split(/\s+/).filter(w => w.length > 1));
+      let common = 0;
+      for (const word of currentWords) if (words.has(word)) common++;
+      return { movie: m, common, score: titleSimilarity(current.title, m.title) };
+    })
+    .filter(x => x.common >= 1)
+    .sort((a, b) => b.common - a.common || b.score - a.score)
+    .map(x => x.movie);
   return json({ items: ranked });
 }
 async function getTrendingMovies(env) {
@@ -978,7 +988,6 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="quality-bar" id="qualityBar" style="display:none"><select id="qualitySelect" aria-label="Video quality"><option value="hls">Ultra HD</option><option value="hd">HD</option></select></div>
 <div class="video-error" id="videoError"><h3>⚠️ Video Not Loading</h3><p>Try reloading or pick another video.</p><button onclick="location.reload()">🔄 Reload</button></div>
 </div>
-<div id="downloadArea" style="margin:12px auto 0;max-width:860px;display:flex;gap:10px;flex-wrap:wrap"></div>
 <h1 class="title" id="t">${escHtml(title)}</h1>
 <p class="seo-description">${escHtml(description)}</p>
 <div class="meta" id="metaBar"></div>
@@ -1147,7 +1156,6 @@ async function loadData(){
     if(!r.ok)throw new Error("Not found");
     var d=await r.json();
     movieData=d.movie;
-    updateDownloadLinks();
     document.title=movieData.title;
     $("t").textContent=movieData.title;
     renderMeta();
@@ -1170,8 +1178,6 @@ async function loadData(){
   }
 }
 
-
-function updateDownloadLinks(){var box=$("downloadArea");if(!box||!movieData)return;box.innerHTML="";var url=movieData.hlsUrl||movieData.contentUrl||"";if(!url)return;var isHls=/\.m3u8(?:[?#]|$)/i.test(url);var filename=(movieData.title||"video").replace(/[\\/:*?"<>|]+/g,"_").trim().slice(0,100)||"video";filename+=" - adultmovie.top"+(isHls?".m3u8":".mp4");var a=document.createElement("a");a.href=url;a.download=filename;a.rel="noopener";a.target="_blank";a.textContent=isHls?"⬇ Download Ultra HD (HLS)":"⬇ Download HD Video";a.style.cssText="display:inline-block;background:#e6003b;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px";box.appendChild(a)}
 
 function trackView(){if(!movieData)return;fetch("/api/movies/track-view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movieData.id})}).then(function(r){return r.json()}).then(function(d){if(d.success&&d.views){movieData.views=d.views;renderMeta()}}).catch(function(){})}
 function renderMeta(){if(!movieData)return;$("metaBar").innerHTML='<span class="views">👁️ '+fmt(movieData.views||0)+' views</span>'}
