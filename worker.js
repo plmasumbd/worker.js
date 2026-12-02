@@ -634,14 +634,27 @@ async function getSingleMovie(env, url) {
   if (!movie) return json({ error: "Not found" }, 404);
   return json({ success: true, movie });
 }
+function titleSimilarity(a, b) {
+  const words = value => String(value || "").toLowerCase()
+    .normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    .split(/\s+/).filter(w => w.length > 1);
+  const A = new Set(words(a)), B = new Set(words(b));
+  if (!A.size || !B.size) return 0;
+  let common = 0; for (const w of A) if (B.has(w)) common++;
+  return common / Math.max(A.size, B.size);
+}
 async function getRelatedMovies(env, url) {
   const id = url.searchParams.get("id");
   const raw = await env.MOVIES.get("movie_list");
   const list = raw ? JSON.parse(raw) : [];
-  const others = list.filter(m => m.id !== id);
-  for (let m of others) if (!m.views) m.views = Math.floor(Math.random() * 4500) + 500;
-  const shuffled = others.map(m => ({ m, r: Math.random() })).sort((a, b) => a.r - b.r).slice(0, 12).map(x => x.m);
-  return json({ items: shuffled });
+  const current = list.find(m => String(m.id) === String(id));
+  if (!current) return json({ items: [] });
+  const ranked = list.filter(m => String(m.id) !== String(id))
+    .map(m => ({ movie: m, score: titleSimilarity(current.title, m.title) }))
+    .filter(x => x.score >= 0.60)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 12).map(x => x.movie);
+  return json({ items: ranked });
 }
 async function getTrendingMovies(env) {
   const raw = await env.MOVIES.get("movie_list");
@@ -965,6 +978,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="quality-bar" id="qualityBar" style="display:none"><select id="qualitySelect" aria-label="Video quality"><option value="hls">Ultra HD</option><option value="hd">HD</option></select></div>
 <div class="video-error" id="videoError"><h3>⚠️ Video Not Loading</h3><p>Try reloading or pick another video.</p><button onclick="location.reload()">🔄 Reload</button></div>
 </div>
+<div id="downloadArea" style="margin:12px auto 0;max-width:860px;display:flex;gap:10px;flex-wrap:wrap"></div>
 <h1 class="title" id="t">${escHtml(title)}</h1>
 <p class="seo-description">${escHtml(description)}</p>
 <div class="meta" id="metaBar"></div>
@@ -973,8 +987,6 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="ad" id="watchSponsorAd"></div>
 <div class="section-title">🎬 You May Also Like</div>
 <div class="related-grid" id="relatedGrid"></div>
-<div class="section-title">🔥 Trending Now</div>
-<div class="trending-side" id="trendingList"></div>
 <div class="ad" id="watchFooterAd"></div>
 <div id="adFrameBottom" style="display:none;width:100%;height:1600px;position:relative;overflow:hidden;background:#f9f9f9;margin:30px 0 20px;border-radius:10px;"></div>
 </div>
@@ -1135,6 +1147,7 @@ async function loadData(){
     if(!r.ok)throw new Error("Not found");
     var d=await r.json();
     movieData=d.movie;
+    updateDownloadLinks();
     document.title=movieData.title;
     $("t").textContent=movieData.title;
     renderMeta();
@@ -1147,7 +1160,6 @@ async function loadData(){
       silentScrape(movieData).finally(function(){playVideo()});
     } else playVideo();
     loadRelated();
-    loadTrending();
   }catch(e){
     $("t").textContent="Video Not Found";
     $("loadingBox").style.display="none";
@@ -1158,9 +1170,12 @@ async function loadData(){
   }
 }
 
+
+function updateDownloadLinks(){var box=$("downloadArea");if(!box||!movieData)return;box.innerHTML="";var url=movieData.hlsUrl||movieData.contentUrl||"";if(!url)return;var isHls=/\.m3u8(?:[?#]|$)/i.test(url);var filename=(movieData.title||"video").replace(/[\\/:*?"<>|]+/g,"_").trim().slice(0,100)||"video";filename+=" - adultmovie.top"+(isHls?".m3u8":".mp4");var a=document.createElement("a");a.href=url;a.download=filename;a.rel="noopener";a.target="_blank";a.textContent=isHls?"⬇ Download Ultra HD (HLS)":"⬇ Download HD Video";a.style.cssText="display:inline-block;background:#e6003b;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px";box.appendChild(a)}
+
 function trackView(){if(!movieData)return;fetch("/api/movies/track-view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movieData.id})}).then(function(r){return r.json()}).then(function(d){if(d.success&&d.views){movieData.views=d.views;renderMeta()}}).catch(function(){})}
 function renderMeta(){if(!movieData)return;$("metaBar").innerHTML='<span class="views">👁️ '+fmt(movieData.views||0)+' views</span>'}
-async function loadRelated(){if(!id)return;try{var r=await fetch("/api/movies/related?id="+id);var d=await r.json();var g=$("relatedGrid");g.innerHTML="";if(!d.items||!d.items.length){g.innerHTML='<p style="color:#666">No related</p>';return}d.items.forEach(function(m){var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+m.id;var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";a.innerHTML='<div class="rthumb" style="'+s+'"></div><div class="rinfo"><h4>'+esc(m.title)+'</h4><div class="rviews">👁 '+fmt(m.views||0)+'</div></div>';g.appendChild(a)})}catch(e){}}
+async function loadRelated(){if(!id)return;try{var r=await fetch("/api/movies/related?id="+encodeURIComponent(id));if(!r.ok)throw new Error("Related request failed");var d=await r.json();var g=$("relatedGrid");g.innerHTML="";if(!d.items||!d.items.length){g.innerHTML='<p style="color:#777">No similar videos found</p>';return}d.items.forEach(function(m){var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+encodeURIComponent(m.id);a.style.position="relative";var s=m.thumbnail?"background-image:url('"+String(m.thumbnail).replace(/'/g,"%27")+"')":"";a.innerHTML='<div class="rthumb" style="'+s+'"></div><div class="rinfo"><h4>'+esc(m.title||"")+'</h4><div class="rviews">👁 '+fmt(m.views||0)+'</div></div>';var v=null,t=null;function start(){if(v||!m.previewUrl)return;v=document.createElement("video");v.muted=true;v.loop=true;v.playsInline=true;v.preload="metadata";v.src=m.previewUrl;v.style.cssText="position:absolute;inset:0;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#000";v.onerror=function(){if(v){v.remove();v=null}};a.querySelector(".rthumb").appendChild(v);v.play().catch(function(){})}function stop(){if(t){clearTimeout(t);t=null}if(v){v.pause();v.remove();v=null}}a.addEventListener("mouseenter",function(){if(m.previewUrl)t=setTimeout(start,350)});a.addEventListener("mouseleave",stop);a.addEventListener("touchstart",function(){start();setTimeout(stop,4000)},{passive:true});g.appendChild(a)})}catch(e){var g=$("relatedGrid");if(g)g.innerHTML='<p style="color:#999">Could not load similar videos</p>'}}
 async function loadTrending(){try{var r=await fetch("/api/movies/trending");var d=await r.json();var g=$("trendingList");g.innerHTML="";if(!d.items)return;d.items.forEach(function(m,i){var a=document.createElement("a");a.className="tcard";a.href="/watch?id="+m.id;var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";a.innerHTML='<div class="tthumb" style="'+s+'"><div class="tnum">#'+(i+1)+'</div></div><div class="tinfo"><h4>'+esc(m.title)+'</h4><div class="tviews">👁 '+fmt(m.views||0)+' views</div></div>';g.appendChild(a)})}catch(e){}}
 
 async function loadBottomAdFrame(){
