@@ -136,7 +136,7 @@ async function streamVideo(request, env, url) {
           }
         }).catch(() => {});
       }
-      return buildStreamResponse(oldRes, videoUrl, url.searchParams.get("download") === "1", movie.title);
+      return buildStreamResponse(oldRes, videoUrl);
     }
   }
 
@@ -152,7 +152,7 @@ async function streamVideo(request, env, url) {
           list[idx].lastRefresh = Date.now();
           list[idx].urlExpiry = getUrlExpiry(fresh.contentUrl);
           await env.MOVIES.put("movie_list", JSON.stringify(list));
-          return buildStreamResponse(up2, fresh.contentUrl, url.searchParams.get("download") === "1", movie.title);
+          return buildStreamResponse(up2, fresh.contentUrl);
         }
       } catch (e) {}
     }
@@ -162,15 +162,9 @@ async function streamVideo(request, env, url) {
   return new Response("Stream error", { status: 502, headers: { "Access-Control-Allow-Origin": "*" } });
 }
 
-function buildStreamResponse(upstream, videoUrl, forceDownload = false, title = "video") {
+function buildStreamResponse(upstream, videoUrl) {
   const newHeaders = new Headers();
-  const contentType = upstream.headers.get("Content-Type") || guessContentType(videoUrl);
-  newHeaders.set("Content-Type", contentType);
-  if (forceDownload) {
-    const safeName = String(title || "video").replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "video";
-    const ext = /webm/i.test(contentType) ? "webm" : /matroska/i.test(contentType) ? "mkv" : "mp4";
-    newHeaders.set("Content-Disposition", "attachment; filename=\"" + safeName.replace(/\"/g, "") + "." + ext + "\"");
-  }
+  newHeaders.set("Content-Type", upstream.headers.get("Content-Type") || guessContentType(videoUrl));
   const cl = upstream.headers.get("Content-Length"); if (cl) newHeaders.set("Content-Length", cl);
   const cr = upstream.headers.get("Content-Range"); if (cr) newHeaders.set("Content-Range", cr);
   newHeaders.set("Accept-Ranges", "bytes");
@@ -640,37 +634,27 @@ async function getSingleMovie(env, url) {
   if (!movie) return json({ error: "Not found" }, 404);
   return json({ success: true, movie });
 }
-function normalizeTitleWords(value) {
-  return String(value || "").toLowerCase()
-    .replace(/&amp;/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim().split(/\s+/).filter(w => w.length > 1);
-}
-function titleSimilarity(a, b) {
-  const aa = normalizeTitleWords(a), bb = normalizeTitleWords(b);
-  if (!aa.length || !bb.length) return 0;
-  const A = new Set(aa), B = new Set(bb);
-  let common = 0;
-  for (const w of A) if (B.has(w)) common++;
-  // Require at least two shared keywords for multi-word titles to avoid
-  // unrelated matches caused by one generic word; word order is ignored.
-  if (common < 2 && !(A.size === 1 && B.size === 1 && common === 1)) return 0;
-  const dice = (2 * common) / (A.size + B.size);
-  const containment = common / Math.min(A.size, B.size);
-  // Blend overall overlap with phrase containment for reordered/extended titles.
-  return (dice * 0.7) + (containment * 0.3);
-}
 async function getRelatedMovies(env, url) {
   const id = url.searchParams.get("id");
   const raw = await env.MOVIES.get("movie_list");
   const list = raw ? JSON.parse(raw) : [];
   const current = list.find(m => String(m.id) === String(id));
   if (!current) return json({ items: [] });
-  const scored = list.filter(m => m && m.id !== id && m.title)
-    .map(m => ({ movie: m, score: titleSimilarity(current.title, m.title) }))
-    .filter(x => x.score >= 0.60)
-    .sort((a, b) => b.score - a.score || (Number(b.movie.views) || 0) - (Number(a.movie.views) || 0))
+  const words = value => String(value || "").toLowerCase()
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ").split(/\s+/)
+    .filter(w => w.length > 1 && !["the","and","for","with","from","this","that","you","your","are","was","on","in","of","to","a","an"].includes(w));
+  const base = [...new Set(words(current.title))];
+  if (!base.length) return json({ items: [] });
+  const scored = list.filter(m => String(m.id) !== String(id)).map(m => {
+    const other = [...new Set(words(m.title))];
+    const common = base.filter(w => other.includes(w)).length;
+    const score = common / Math.max(base.length, other.length, 1);
+    return { movie: m, score };
+  }).filter(x => x.score >= 0.60)
+    .sort((a, b) => b.score - a.score)
     .slice(0, 12)
-    .map(x => ({ ...x.movie, previewUrl: derivePreviewUrl(x.movie.thumbnail, x.movie.previewUrl) }));
+    .map(x => ({ ...x.movie, similarity: Math.round(x.score * 100) }));
   return json({ items: scored });
 }
 async function getTrendingMovies(env) {
@@ -958,7 +942,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 .related-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));margin-bottom:30px}
 .rcard{background:#1c1c1c;border-radius:8px;overflow:hidden;cursor:pointer;transition:.25s;color:#eee;text-decoration:none;display:block}
 .rcard:hover{transform:translateY(-4px);box-shadow:0 8px 20px rgba(255,0,64,.3)}
-.rthumb{width:100%;aspect-ratio:16/9;background:#333 center/cover no-repeat;position:relative;overflow:hidden}.rthumb video.related-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s;background:#000;pointer-events:none}.rthumb video.related-preview.active{opacity:1}.rinfo{padding:10px}
+.rthumb{width:100%;aspect-ratio:16/9;background:#333 center/cover no-repeat}.rinfo{padding:10px}
 .rinfo h4{font-size:13px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .rinfo .rviews{font-size:11px;color:#888;margin-top:4px}
 .trending-side{display:grid;gap:12px;margin-bottom:30px}.tcard{display:flex;gap:12px;background:#1c1c1c;border-radius:8px;padding:8px;color:#eee;text-decoration:none}
@@ -981,7 +965,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 @media(max-width:768px){.title{font-size:16px}.related-grid{grid-template-columns:repeat(2,1fr)}}
 .quality-bar{position:absolute;right:12px;top:12px;z-index:30;display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.75);padding:7px 9px;border-radius:8px}
 .quality-bar select,.quality-bar button{background:#222;color:#fff;border:1px solid #555;border-radius:5px;padding:7px;font-size:12px}
-.quality-bar button{cursor:pointer}.download-video{position:absolute;left:12px;bottom:12px;z-index:31;background:rgba(255,0,64,.94);color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:9px 13px;font-size:13px;font-weight:700;display:none}.download-video.show{display:inline-flex;align-items:center;gap:6px}
+.quality-bar button{cursor:pointer}
 </style></head><body>
 <header><a href="https://adultmovie.top/" class="logo">AdultMovie.top</a><button type="button" class="watch-search-toggle" id="watchSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleWatchSearch()">⌕</button><form class="watch-search search-hidden" onsubmit="event.preventDefault();searchVideos()"><input id="watchSearchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form><a href="https://adultmovie.top/" class="back-btn">← Home</a></header>
 <div class="wrap">
@@ -993,7 +977,6 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="loader-box" id="loadingBox"><div class="spinner"></div><div class="loader-text" id="loaderText">Loading Video...</div></div>
 <div class="player" id="pb" style="display:none;"></div>
 <div class="quality-bar" id="qualityBar" style="display:none"><select id="qualitySelect" aria-label="Video quality"><option value="hls">Ultra HD</option><option value="hd">HD</option></select></div>
-<a class="download-video" id="downloadVideo" href="#" rel="nofollow" title="Download the available HD video file">⬇ Download Video</a>
 <div class="video-error" id="videoError"><h3>⚠️ Video Not Loading</h3><p>Try reloading or pick another video.</p><button onclick="location.reload()">🔄 Reload</button></div>
 </div>
 <h1 class="title" id="t">${escHtml(title)}</h1>
@@ -1013,7 +996,7 @@ function $(i){return document.getElementById(i)}
 function toggleWatchSearch(){var f=$("watchSearchInput").closest("form"),b=$("watchSearchToggle"),closed=f.classList.toggle("search-hidden");b.setAttribute("aria-expanded",String(!closed));b.setAttribute("aria-label",closed?"Open search":"Close search");if(!closed)setTimeout(function(){$("watchSearchInput").focus()},220)}
 function searchVideos(){var q=$("watchSearchInput").value.trim();var u=new URL("https://adultmovie.top/");if(q)u.searchParams.set("search",q);location.href=u.pathname+u.search;}
 (function(){var lastY=window.scrollY||0,ticking=false;window.addEventListener("scroll",function(){if(ticking)return;ticking=true;requestAnimationFrame(function(){var y=window.scrollY||0,nav=document.querySelector("header");if(nav){if(y<40||y<lastY-3)nav.classList.remove("nav-hidden");else if(y>lastY+3)nav.classList.add("nav-hidden")}lastY=y;ticking=false})},{passive:true})})();
-function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]})}
+function esc(s){return String(s).replace(/[&<>"\\]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\\":"&#92;"}[c]})}
 function fmt(n){n=parseInt(n)||0;if(n>=1e6)return(n/1e6).toFixed(1)+"M";if(n>=1e3)return(n/1e3).toFixed(1)+"K";return n}
 function markWatched(id){try{var a=JSON.parse(localStorage.getItem("watched_ids")||"[]");var s=String(id);if(a.indexOf(s)===-1)a.push(s);if(a.length>500)a=a.slice(-500);localStorage.setItem("watched_ids",JSON.stringify(a))}catch(e){}}
 function injectAds(id,code){var c=$(id);if(!c)return;c.innerHTML="";var t=document.createElement("div");t.innerHTML=code;var sc=[];Array.from(t.childNodes).forEach(function(n){if(n.tagName==="SCRIPT"){var s=document.createElement("script");if(n.src)s.src=n.src;else s.textContent=n.textContent;sc.push(s)}else{c.appendChild(n.cloneNode(true))}});sc.forEach(function(s){c.appendChild(s)})}
@@ -1164,8 +1147,6 @@ async function loadData(){
     if(!r.ok)throw new Error("Not found");
     var d=await r.json();
     movieData=d.movie;
-    var dl=$("downloadVideo");
-    if(dl && movieData.contentUrl){dl.href="/api/stream?id="+encodeURIComponent(movieData.id)+"&download=1";dl.classList.add("show");}
     document.title=movieData.title;
     $("t").textContent=movieData.title;
     renderMeta();
@@ -1192,27 +1173,35 @@ function trackView(){if(!movieData)return;fetch("/api/movies/track-view",{method
 function renderMeta(){if(!movieData)return;$("metaBar").innerHTML='<span class="views">👁️ '+fmt(movieData.views||0)+' views</span>'}
 async function loadRelated(){
   if(!id)return;
+  var g=$("relatedGrid");
   try{
-    var r=await fetch("/api/movies/related?id="+encodeURIComponent(id));
-    var d=await r.json(),g=$("relatedGrid");g.innerHTML="";
-    if(!d.items||!d.items.length){g.innerHTML='<p style="color:#666">No closely related videos found.</p>';return}
+    var r=await fetch("/api/movies/related?id="+encodeURIComponent(id),{cache:"no-store"});
+    if(!r.ok)throw new Error("Related request failed ("+r.status+")");
+    var d=await r.json();
+    g.innerHTML="";
+    if(!Array.isArray(d.items)||!d.items.length){g.innerHTML='<p style="color:#777">No similar videos found.</p>';return}
     d.items.forEach(function(m){
       var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+encodeURIComponent(m.id);
       var thumb=document.createElement("div");thumb.className="rthumb";
-      if(m.thumbnail)thumb.style.backgroundImage="url(\""+String(m.thumbnail).replace(/[\"\\]/g,"\\$&")+"\")";
-      if(m.previewUrl){
-        var pv=document.createElement("video");pv.className="related-preview";pv.src=m.previewUrl;pv.muted=true;pv.loop=true;pv.playsInline=true;pv.preload="none";thumb.appendChild(pv);
-        var start=function(){if(!pv.isConnected)return;pv.preload="auto";var play=pv.play();if(play&&play.then)play.then(function(){pv.classList.add("active")}).catch(function(){});};
-        var stop=function(){pv.pause();try{pv.currentTime=0}catch(e){}pv.classList.remove("active")};
-        a.addEventListener("mouseenter",start);a.addEventListener("mouseleave",stop);
-        a.addEventListener("touchstart",start,{passive:true});a.addEventListener("touchend",stop,{passive:true});
-      }
+      if(m.thumbnail)thumb.style.backgroundImage="url('"+String(m.thumbnail).replace(/[\"'()]/g,"\\$&")+"')";
       var info=document.createElement("div");info.className="rinfo";
-      var h=document.createElement("h4");h.textContent=m.title||"Untitled";
-      var v=document.createElement("div");v.className="rviews";v.textContent="👁 "+fmt(m.views||0);
-      info.appendChild(h);info.appendChild(v);a.appendChild(thumb);a.appendChild(info);g.appendChild(a);
+      var h=document.createElement("h4");h.textContent=m.title||"Video";
+      var views=document.createElement("div");views.className="rviews";views.textContent="👁 "+fmt(m.views||0)+" views";
+      info.appendChild(h);info.appendChild(views);a.appendChild(thumb);a.appendChild(info);g.appendChild(a);
+      var pv=m.previewUrl||derivePreviewUrl(m.thumbnail||"","");var preview=null,timer=null;
+      function startPreview(){
+        if(!pv||preview)return;
+        preview=document.createElement("video");preview.muted=true;preview.loop=true;preview.playsInline=true;preview.preload="metadata";
+        preview.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;";
+        thumb.style.position="relative";thumb.appendChild(preview);preview.src=pv;
+        preview.play().catch(function(){if(preview){preview.remove();preview=null}});
+      }
+      function stopPreview(){if(timer){clearTimeout(timer);timer=null}if(preview){try{preview.pause()}catch(e){}preview.remove();preview=null}}
+      a.addEventListener("mouseenter",function(){timer=setTimeout(startPreview,450)});
+      a.addEventListener("mouseleave",stopPreview);
+      a.addEventListener("touchstart",function(){startPreview();setTimeout(stopPreview,5000)},{passive:true});
     });
-  }catch(e){}
+  }catch(e){g.innerHTML='<p style="color:#f88">Related videos could not be loaded. Please refresh.</p>';}
 }
 
 async function loadBottomAdFrame(){
@@ -1254,7 +1243,6 @@ async function playVideo(){
 }
 
 var activeHls=null,activeQuality="hd";
-var activeHls=null,activeQuality="hd";
 function playContent(){
   var pb=$("pb");pb.innerHTML="";
   var v=document.createElement("video");
@@ -1270,13 +1258,26 @@ function playContent(){
       $("loadingBox").style.display="none";videoReady=true;
       if(adClosed||!$("adOverlay").classList.contains("show"))v.play().catch(function(){});
     } else if(state==="retry"){
-      if(retryCount>=maxRetries){$("adOverlay").classList.remove("show");if(movieData){silentScrape(movieData).then(function(ok){if(ok){showVideoError();setTimeout(function(){location.reload()},100)}else showVideoError()})}else showVideoError();return}
+      if(retryCount>=maxRetries){$("adOverlay").classList.remove("show");showVideoError();return}
       retryCount++;$("loadingBox").style.display="flex";$("loaderText").textContent="Loading video...";
       setTimeout(function(){playContent()},800);
     } else showVideoError();
   }
-  v.onerror=function(){finish("retry")};v.onloadeddata=function(){finish("ok")};v.oncanplay=function(){finish("ok")};
-  setTimeout(function(){if(!finished&&v.readyState<2)finish("retry")},10000);
+  v.onerror=function(){
+    if(activeQuality==="hls"&&movieData&&movieData.contentUrl){
+      activeQuality="hd";$("qualitySelect").value="hd";if(activeHls){try{activeHls.destroy()}catch(e){}activeHls=null;}
+      v.pause();v.removeAttribute("src");v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();v.load();
+      return;
+    }
+    finish("retry");
+  };
+  v.onloadeddata=function(){finish("ok")};v.oncanplay=function(){finish("ok")};
+  setTimeout(function(){if(!finished&&v.readyState<2){
+    if(activeQuality==="hls"&&movieData&&movieData.contentUrl){
+      activeQuality="hd";$("qualitySelect").value="hd";if(activeHls){try{activeHls.destroy()}catch(e){}activeHls=null;}
+      v.pause();v.removeAttribute("src");v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();v.load();
+    }else finish("retry");
+  }},12000);
   pb.appendChild(v);trackView();
   var qs=$("qualitySelect");
   var hasHD=!!(movieData&&movieData.contentUrl);
@@ -1288,7 +1289,15 @@ function playContent(){
   if(hasHLS){
     if(v.canPlayType("application/vnd.apple.mpegurl")){v.src=movieData.hlsUrl;v.load()}
     else if(window.Hls&&Hls.isSupported()){
-      activeHls=new Hls({enableWorker:true});
+      activeHls=new Hls({enableWorker:true, lowLatencyMode:false, backBufferLength:30});
+      activeHls.on(Hls.Events.ERROR,function(event,data){
+        if(!data||!data.fatal)return;
+        try{activeHls.destroy()}catch(e){}activeHls=null;
+        if(movieData.contentUrl){
+          activeQuality="hd";qs.value="hd";v.pause();v.removeAttribute("src");
+          v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();v.load();
+        }else{finish("error")}
+      });
       activeHls.loadSource(movieData.hlsUrl);
       activeHls.attachMedia(v);
     }else{
