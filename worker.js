@@ -7,29 +7,29 @@ const URL_SAFETY_MARGIN = 90 * 1000;
 // ═══════════════════════════════════════════════════════════
 // ============================================================
 // MULTI-ACCOUNT KV BACKUP / READ-FAILOVER LAYER
-// Primary = MOVIES; same-account replica = MOVIES_OLD;
-// five cross-account replicas are configured in EXT_KV_ACCOUNTS_JSON in wrangler.toml (plaintext variable).
-// IMPORTANT: writes are committed to Primary FIRST. Replicas are best-effort
-// backups. This intentionally does NOT route around a Primary quota limit.
-// Reads use replicas only if the Primary read throws; a normal missing key
-// (null) is respected to avoid resurrecting deleted/stale data.
+// Primary = MOVIES (f002f7d585224a0f92c4bd0da4084f19);
+// Legacy same-account fallback = MOVIES_OLD (a96acfe717124dafa56bbcd77e32b124).
+// Five cross-account fallbacks are configured inline below (no Worker Secret).
+// Writes try Main first, then each fallback in order only when the previous write
+// fails. Reads compare versioned values across configured stores and keep legacy
+// unwrapped values readable. A normal missing key is not treated as a failure.
 // ============================================================
 function createMultiAccountKV(env) {
   const primary = env.MOVIES;
   const localReplica = env.MOVIES_OLD;
-  let remoteReplicas = [];
-  try {
-    const parsed = JSON.parse(env.EXT_KV_ACCOUNTS_JSON || "[]");
-    if (Array.isArray(parsed)) {
-      remoteReplicas = parsed.filter(x =>
-        x && typeof x.accountId === "string" &&
-        typeof x.namespaceId === "string" && typeof x.token === "string" &&
-        x.accountId && x.namespaceId && x.token
-      );
-    }
-  } catch (e) {
-    console.error("EXT_KV_ACCOUNTS_JSON is not valid JSON", String(e));
-  }
+  // External KV accounts are embedded here as requested (no Worker Secret).
+  // Fill the four missing namespaceId values from Cloudflare KV details.
+  const configuredReplicas = [
+    { name: "MOVIES_1", accountId: "61660821e69dbc17259f8d9265c943d1", namespaceId: "3e65474b6d3c4d859e5a76ed97ef0643", token: "cfut_UVDJwwaNffl6Iz4Dt70p0NwK87rBI2gswcW8pNJb98facd05" },
+    { name: "MOVIES_2", accountId: "3240ab566be76c34954d3c32b2e9a448", namespaceId: "2025f738c81c4358bd24a9a36ac9f713", token: "cfut_Voe0zaaVUx0KIkCOCVP8dWqHJYxsWom8v1lmWIwk53381433" },
+    { name: "MOVIES_3", accountId: "bf282e08a73fb343cb807469fd771d97", namespaceId: "945953811fca40459ed4ab5f7eda49e8", token: "cfut_vIzJX7dTB9Vj3Nkdxiv8e2vp5pKoDKqefGfTUND1271458f4" },
+    { name: "MOVIES_4", accountId: "420e5bbd64a80c621af41b8c277708d2", namespaceId: "fec37108d03a4a3f823dab9b4b1915d5", token: "cfut_VnozXsdLwPt631mp4pOxe28Ufa83VqNdaRs19D8Z76c61a26" },
+    { name: "MOVIES_5", accountId: "81ad182660bcc983b1e84c6f5b43e781", namespaceId: "da17b5ac49f54e499774e9ca6c296a33", token: "cfut_j7zO6BlwaKpbgUec0UAS4KxE0aHcRdx8IbSVeNhLa19c4cef" }
+  ];
+  const remoteReplicas = configuredReplicas.filter(x =>
+    x.accountId && x.namespaceId && x.token &&
+    !x.namespaceId.startsWith("PASTE_")
+  );
 
   // Values written by this adapter carry a timestamp so a read can select
   // the newest copy when a previous namespace has reached its write quota.
