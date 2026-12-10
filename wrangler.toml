@@ -2,25 +2,16 @@ name = "workerjs"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
-[vars]
-# Plain-text configuration (NOT a Worker Secret). Replace every placeholder before deploying.
-EXT_KV_ACCOUNTS_JSON = '''[
-  {"accountId":"ACCOUNT_ID_1","namespaceId":"3e65474b6d3c4d859e5a76ed97ef0643","token":"TOKEN_1"},
-  {"accountId":"ACCOUNT_ID_2","namespaceId":"2025f738c81c4358bd24a9a36ac9f713","token":"TOKEN_2"},
-  {"accountId":"ACCOUNT_ID_3","namespaceId":"945953811fca40459ed4ab5f7eda49e8","token":"TOKEN_3"},
-  {"accountId":"ACCOUNT_ID_4","namespaceId":"fec37108d03a4a3f823dab9b4b1915d5","token":"TOKEN_4"},
-  {"accountId":"ACCOUNT_ID_5","namespaceId":"da17b5ac49f54e499774e9ca6c296a33","token":"TOKEN_5"}
-]'''
-
-# Main Cloudflare Account: primary namespace
+# MAIN KV: preserves the existing Video List, Ads Code, Ads Config and settings.
 [[kv_namespaces]]
 binding = "MOVIES"
-id = "a96acfe717124dafa56bbcd77e32b124"
-
-# Same Main Account: local backup namespace
-[[kv_namespaces]]
-binding = "MOVIES_OLD"
 id = "f002f7d585224a0f92c4bd0da4084f19"
 
-# Five other Cloudflare Accounts are accessed through the Cloudflare API.
-# Their account IDs and API tokens are stored as plain-text vars above.
+# Previous KV retained as the first local fallback.
+[[kv_namespaces]]
+binding = "MOVIES_OLD"
+id = "a96acfe717124dafa56bbcd77e32b124"
+
+# MOVIES_1 to MOVIES_5 use Cloudflare API from worker_failover.txt.
+# Their Account IDs, tokens and namespace IDs are configured in that file.
+# No EXT_KV_ACCOUNTS_JSON Worker Secret is required.
