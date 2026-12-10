@@ -31,6 +31,29 @@ function createMultiAccountKV(env) {
     console.error("EXT_KV_ACCOUNTS_JSON is not valid JSON", String(e));
   }
 
+  // Values written by this adapter carry a timestamp so a read can select
+  // the newest copy when a previous namespace has reached its write quota.
+  // Old values without this wrapper remain readable (version 0).
+  const VALUE_PREFIX = "__REXO_KV_FAILOVER_V1__";
+  function packValue(value) {
+    const version = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    return VALUE_PREFIX + JSON.stringify({ version, value: String(value) });
+  }
+  function unpackValue(raw) {
+    if (typeof raw !== "string" || !raw.startsWith(VALUE_PREFIX)) {
+      return raw === null ? null : { version: 0, value: raw };
+    }
+    try {
+      const parsed = JSON.parse(raw.slice(VALUE_PREFIX.length));
+      if (parsed && typeof parsed.value === "string" && Number.isFinite(parsed.version)) {
+        return { version: parsed.version, value: parsed.value };
+      }
+    } catch (e) {
+      console.error("Could not decode failover KV value", String(e));
+    }
+    return { version: 0, value: raw };
+  }
+
   function remoteURL(replica, key) {
     return "https://api.cloudflare.com/client/v4/accounts/" +
       encodeURIComponent(replica.accountId) +
@@ -62,51 +85,69 @@ function createMultiAccountKV(env) {
     return await response.text();
   }
 
+  const stores = [];
+  if (primary) stores.push({ name: "primary", put: (k, v, o) => primary.put(k, v, o), get: (k, o) => primary.get(k, o) });
+  if (localReplica) stores.push({ name: "local backup", put: (k, v, o) => localReplica.put(k, v, o), get: (k, o) => localReplica.get(k, o) });
+  for (let i = 0; i < remoteReplicas.length; i++) {
+    const replica = remoteReplicas[i];
+    stores.push({ name: "external backup " + (i + 1), put: (k, v) => remotePut(replica, k, v), get: k => remoteGet(replica, k) });
+  }
+
   const adapter = {
     async get(key, options) {
-      try {
-        return await primary.get(key, options);
-      } catch (primaryError) {
-        console.error("Primary KV read failed; trying replicas", String(primaryError));
-      }
-      if (localReplica) {
+      // Check every configured copy: the primary may contain an older value
+      // if its write quota was exhausted and a later write went to a backup.
+      const results = await Promise.all(stores.map(async store => {
         try {
-          const value = await localReplica.get(key, options);
-          if (value !== null) return value;
-        } catch (e) { console.error("Local replica read failed", String(e)); }
+          const raw = await store.get(key, options);
+          return { store: store.name, item: unpackValue(raw), error: null };
+        } catch (error) {
+          console.error("KV read failed on " + store.name, String(error));
+          return { store: store.name, item: null, error };
+        }
+      }));
+      const available = results.filter(x => x.item !== null);
+      if (available.length) {
+        available.sort((a, b) => b.item.version - a.item.version);
+        return available[0].item.value;
       }
-      for (const replica of remoteReplicas) {
-        try {
-          const value = await remoteGet(replica, key);
-          if (value !== null) return value;
-        } catch (e) { console.error("Remote replica read failed", String(e)); }
+      const errors = results.filter(x => x.error);
+      if (errors.length === stores.length && errors.length) {
+        throw new Error("All configured KV accounts failed to read key: " + key);
       }
-      throw new Error("Primary KV and all configured replicas are unavailable for key: " + key);
+      return null;
     },
 
     async put(key, value, options) {
-      // Primary is authoritative. If it rejects a write (including quota errors),
-      // stop here: do not silently split the live database across accounts.
-      await primary.put(key, value, options);
+      const packed = packValue(value);
+      const failed = [];
+      let successfulIndex = -1;
 
-      // Backups are written only after the authoritative write succeeds.
-      const jobs = [];
-      if (localReplica) {
-        jobs.push(localReplica.put(key, value, options).catch(e => {
-          console.error("Same-account KV replica sync failed", String(e));
-        }));
+      // Fail over in order: main KV -> same-account backup -> external accounts.
+      // The first namespace that accepts the write becomes the successful write.
+      for (let i = 0; i < stores.length; i++) {
+        try {
+          await stores[i].put(key, packed, options);
+          successfulIndex = i;
+          console.log("KV write accepted by " + stores[i].name + " for key " + key);
+          break;
+        } catch (error) {
+          failed.push(stores[i].name + ": " + String(error));
+          console.error("KV write failed on " + stores[i].name + "; trying next account", String(error));
+        }
       }
-      for (const replica of remoteReplicas) {
-        jobs.push(remotePut(replica, key, value).catch(e => {
-          console.error("Cross-account KV replica sync failed", String(e));
-        }));
+
+      if (successfulIndex === -1) {
+        throw new Error("All configured KV accounts rejected write for " + key + ". " + failed.join(" | "));
       }
-      await Promise.all(jobs);
+
+      // Deliberately do NOT write to all accounts: that would consume every
+      // account's quota at the same time. Each successful write uses only the
+      // first account that accepts it; the next account is used after failure.
     }
   };
 
-  // Keep every existing env.MOVIES.get()/put() call working without
-  // rewriting the site's Admin, player, backup, or restore routes.
+  // Existing routes continue using env.MOVIES.get()/put() unchanged.
   return new Proxy(env, {
     get(target, property) {
       if (property === "MOVIES") return adapter;
