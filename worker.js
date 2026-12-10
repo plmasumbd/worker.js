@@ -193,7 +193,7 @@ export default {
     if (p === "/api/movies/trending" && request.method === "GET") return getTrendingMovies(env);
     if (p === "/api/movies/track-view" && request.method === "POST") return trackView(request, env);
     if (p === "/api/debug-embed" && request.method === "GET") return debugEmbed(url);
-    if (p === "/api/stream" && request.method === "GET") return streamVideo(request, env, url);
+    if (p === "/api/stream" && request.method === "GET") return streamVideo(request, env, url, ctx);
 
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (p === "/sitemap.xml") return sitemap(env);
@@ -244,7 +244,7 @@ function isUrlExpired(url) {
 }
 
 // ═══════════════════════════════════════════════════════════
-async function streamVideo(request, env, url) {
+async function streamVideo(request, env, url, ctx) {
   const id = url.searchParams.get("id");
   if (!id) return new Response("ID required", { status: 400 });
   const raw = await env.MOVIES.get("movie_list");
@@ -308,7 +308,12 @@ async function streamVideo(request, env, url) {
           if (fresh.hlsUrl) list[idx].hlsUrl = fresh.hlsUrl;
           list[idx].lastRefresh = Date.now();
           list[idx].urlExpiry = getUrlExpiry(fresh.contentUrl);
-          await env.MOVIES.put("movie_list", JSON.stringify(list));
+          // Saving the refreshed URL is best-effort. A KV quota/backup write
+          // failure must never discard a video response that was fetched successfully.
+          const savePromise = env.MOVIES.put("movie_list", JSON.stringify(list))
+            .catch(error => console.error("Could not save refreshed movie URL:", String(error)));
+          if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(savePromise);
+          else savePromise.catch(() => {});
           return buildStreamResponse(up2, fresh.contentUrl);
         }
       } catch (e) {}
