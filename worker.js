@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
- const ADMIN_PASSWORD = "admin123";
+const ADMIN_PASSWORD = "admin123";
 const PAGE_SIZE = 30;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
@@ -7,7 +7,6 @@ const URL_SAFETY_MARGIN = 90 * 1000;
 // ═══════════════════════════════════════════════════════════
 export default {
   async fetch(request, env) {
-    try {
     const url = new URL(request.url);
     const p = url.pathname;
 
@@ -15,9 +14,9 @@ export default {
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-Admin-Password", "Access-Control-Max-Age": "86400" } });
     }
 
-    if (p === "/api/admin/backup" && request.method === "GET") return backupMovies(request, env);
-    if (p === "/api/admin/restore" && request.method === "POST") return restoreMovies(request, env);
     if (p === "/api/movies" && request.method === "GET") return listMovies(env, url);
+    if (p === "/api/backup/movies" && request.method === "GET") return backupMovies(request, env);
+    if (p === "/api/restore/movies" && request.method === "POST") return restoreMovies(request, env);
     if (p === "/api/movies" && request.method === "POST") return addMovie(request, env);
     if (p === "/api/movies/update" && request.method === "POST") return updateMovie(request, env);
     if (p.startsWith("/api/movies/") && request.method === "DELETE") return deleteMovie(request, env, p);
@@ -50,13 +49,9 @@ export default {
     if (p === "/admin") return html(adminPage());
     if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
 
-    return json({ success: false, error: "API route or page not found" }, 404);
-    } catch (error) {
-      console.error("Worker request failed:", error && error.stack ? error.stack : error);
-      return json({ success: false, error: "Worker server error", details: String(error && error.message || error) }, 500);
-    }
+    return new Response("404", { status: 404 });
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(autoRefreshAll(env).catch(error => console.error("Scheduled refresh failed:", error))); }
+  async scheduled(event, env, ctx) { ctx.waitUntil(autoRefreshAll(env)); }
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -494,48 +489,6 @@ function hashString(str) { let h = 2166136261; for (let i = 0; i < str.length; i
 function json(d, s) { return new Response(JSON.stringify(d), { status: s || 200, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }); }
 function html(s) { return new Response(s, { headers: { "Content-Type": "text/html; charset=utf-8" } }); }
 
-// Full-fidelity video metadata backup/restore. Existing movie objects are copied unchanged.
-async function backupMovies(request, env) {
-  if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
-  if (!env.MOVIES) return json({ error: "MOVIES KV binding missing" }, 500);
-  const raw = await env.MOVIES.get("movie_list");
-  const movies = raw ? JSON.parse(raw) : [];
-  if (!Array.isArray(movies)) return json({ error: "Stored movie_list is not an array; backup stopped" }, 500);
-  const canonical = JSON.stringify(movies);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
-  const sha256 = Array.from(new Uint8Array(digest)).map(x => x.toString(16).padStart(2, "0")).join("");
-  return new Response(JSON.stringify({ format: "adultmovie-movie-backup", version: 1, exportedAt: new Date().toISOString(), count: movies.length, sha256, movies }), {
-    headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": 'attachment; filename="adultmovie-videos-backup.json"', "Cache-Control": "no-store" }
-  });
-}
-
-async function restoreMovies(request, env) {
-  if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
-  if (!env.MOVIES) return json({ error: "MOVIES KV binding missing" }, 500);
-  let backup;
-  try { backup = await request.json(); } catch (e) { return json({ error: "Invalid JSON backup file" }, 400); }
-  if (!backup || backup.format !== "adultmovie-movie-backup" || backup.version !== 1 || !Array.isArray(backup.movies)) return json({ error: "Unsupported or invalid backup format" }, 400);
-  if (!backup.movies.length) return json({ error: "Empty backup rejected to protect existing videos" }, 400);
-  if (Number(backup.count) !== backup.movies.length) return json({ error: "Backup count mismatch" }, 400);
-  const seen = new Set();
-  for (const movie of backup.movies) {
-    if (!movie || (typeof movie.id !== "string" && typeof movie.id !== "number") || !String(movie.id).trim()) return json({ error: "Backup contains a movie without a valid ID" }, 400);
-    const id = String(movie.id);
-    if (seen.has(id)) return json({ error: "Duplicate movie ID in backup: " + id }, 400);
-    seen.add(id);
-  }
-  const canonical = JSON.stringify(backup.movies);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
-  const sha256 = Array.from(new Uint8Array(digest)).map(x => x.toString(16).padStart(2, "0")).join("");
-  if (backup.sha256 && backup.sha256 !== sha256) return json({ error: "Backup checksum failed; file may be damaged or modified" }, 400);
-  // One atomic KV write: only movie_list is replaced; other settings are untouched.
-  await env.MOVIES.put("movie_list", canonical);
-  const verifyRaw = await env.MOVIES.get("movie_list");
-  const verify = verifyRaw ? JSON.parse(verifyRaw) : [];
-  if (!Array.isArray(verify) || verify.length !== backup.movies.length) return json({ error: "Restore verification failed", expected: backup.movies.length, actual: Array.isArray(verify) ? verify.length : -1 }, 500);
-  return json({ success: true, restored: verify.length, message: "Video metadata restored and verified" });
-}
-
 async function listMovies(env, url) {
   const page = parseInt(url.searchParams.get("page") || "1");
   const search = (url.searchParams.get("search") || "").toLowerCase().trim();
@@ -629,6 +582,44 @@ async function deleteMovie(request, env, path) {
   list = list.filter(m => m.id !== id);
   await env.MOVIES.put("movie_list", JSON.stringify(list));
   return json({ success: true });
+}
+
+// Video-only backup and restore. Other KV settings are intentionally untouched.
+async function backupMovies(request, env) {
+  if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
+  const raw = await env.MOVIES.get("movie_list");
+  const movies = raw ? JSON.parse(raw) : [];
+  const backup = { format: "adultmovie-movies-backup", version: 1, createdAt: new Date().toISOString(), count: movies.length, movies };
+  return new Response(JSON.stringify(backup, null, 2), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="movies-backup.json"',
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+async function restoreMovies(request, env) {
+  if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
+  let backup;
+  try { backup = await request.json(); } catch (e) { return json({ error: "Invalid JSON backup file" }, 400); }
+  const movies = Array.isArray(backup) ? backup : backup && backup.movies;
+  if (!Array.isArray(movies)) return json({ error: "Backup must contain a movies array" }, 400);
+  if (backup && !Array.isArray(backup) && backup.format && backup.format !== "adultmovie-movies-backup") return json({ error: "Unsupported backup format" }, 400);
+  if (movies.some(m => !m || typeof m !== "object" || !m.id)) return json({ error: "Backup contains a video without an ID" }, 400);
+  const ids = new Set();
+  for (const m of movies) {
+    const id = String(m.id);
+    if (ids.has(id)) return json({ error: "Backup contains duplicate video IDs" }, 400);
+    ids.add(id);
+  }
+  // Only movie_list is replaced; ads and other settings remain unchanged.
+  await env.MOVIES.put("movie_list", JSON.stringify(movies));
+  const verifyRaw = await env.MOVIES.get("movie_list");
+  const verified = verifyRaw ? JSON.parse(verifyRaw) : [];
+  if (verified.length !== movies.length) return json({ error: "Restore verification failed", expected: movies.length, actual: verified.length }, 500);
+  return json({ success: true, restored: verified.length });
 }
 
 async function login(request) { const b = await request.json(); if (b.password === ADMIN_PASSWORD) return json({ success: true, token: ADMIN_PASSWORD }); return json({ error: "ভুল পাসওয়ার্ড" }, 401); }
@@ -1437,7 +1428,7 @@ function adminPage() {
   P.push('<div class="preview-box"><h4>💡 Preview Auto-Detect</h4><p class="hint" style="color:#aaddff;margin:0">থাম্বনেইল লিংক <code>xn_1_t.jpg</code> হলে → <code>preview.mp4</code> অটো সেট হবে। হাতে override করতে উপরের ফিল্ডে লিখুন।</p></div>');
   P.push('<label>Video URL / Embed</label><textarea id="vurl"></textarea>');
   P.push('<button class="primary" id="sb">Add Movie</button><button class="primary hidden" style="background:#333" id="cb" type="button">Cancel</button><div id="am" class="msg"></div></div>');
-  P.push('<div class="card"><h2>All Movies</h2><input id="movieBackupFile" type="file" accept="application/json,.json" style="display:none"><div id="list"></div></div>');
+  P.push('<div class="card"><h2>All Movies</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="primary" type="button" id="backupMoviesBtn" style="background:#087f5b">⬇️ Backup All Videos</button><button class="primary" type="button" id="restoreMoviesBtn" style="background:#8e44ad">⬆️ Restore Backup</button><input type="file" id="restoreMoviesFile" accept=".json,application/json" style="display:none"></div><p style="color:#999;font-size:12px;margin-bottom:12px">Backup/Restore শুধু ভিডিওর তথ্য (movie_list) নিয়ে কাজ করবে; Ads ও অন্যান্য Settings অপরিবর্তিত থাকবে।</p><div id="list"></div></div>');
   P.push('</div>');
   P.push('<div id="tad" class="hidden">');
   P.push('<div class="card"><h2>📢 Ad Slots</h2>');
@@ -1556,24 +1547,22 @@ function adminPage() {
   P.push('}');
   P.push('async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch("/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}');
 
-  P.push('$("movieBackupFile").addEventListener("change",function(e){var f=e.target.files&&e.target.files[0];if(f)restoreMovieBackup(f);e.target.value=""});');
-  P.push('async function downloadMovieBackup(){try{var r=await fetch("/api/admin/backup",{headers:{"X-Admin-Password":token}});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+" ): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="adultmovie-videos-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},3000);toast("Backup downloaded")}catch(e){alert(e.message)}}');
-  P.push('async function restoreMovieBackup(file){try{if(file.size>24*1024*1024)throw new Error("Backup file is too large for one KV record (max about 24 MB)");var raw=await file.text();var backup=JSON.parse(raw);if(!backup||backup.format!=="adultmovie-movie-backup"||!Array.isArray(backup.movies)||!backup.movies.length)throw new Error("This is not a valid non-empty video backup");var count=backup.movies.length;if(Number(backup.count)!==count)throw new Error("Backup count does not match");if(!confirm("RESTORE "+count+" videos? This REPLACES the current video list in the currently connected KV. Other settings are not changed. Continue only after downloading a backup of the current KV."))return;var r=await fetch("/api/admin/restore",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:raw});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("HTTP "+r.status));alert("Restored and verified: "+d.restored+" videos");await loadList()}catch(e){alert("Restore stopped: "+e.message)}}');
+  P.push('async function backupAllMovies(){try{var r=await fetch("/api/backup/movies",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+"): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="movies-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Backup downloaded")}catch(e){alert(e.message)}}');
+  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies))throw new Error("এই ফাইলে movies list পাওয়া যায়নি");if(!movies.length&&!confirm("Backup-এ 0টি ভিডিও আছে। এতে বর্তমান ভিডিও লিস্ট খালি হয়ে যাবে। Continue?"))return;if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch("/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("Restore failed: HTTP "+r.status));alert("✅ Restore complete: "+d.restored+" videos");loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
+  P.push('document.addEventListener("DOMContentLoaded",function(){var b=$("backupMoviesBtn"),r=$("restoreMoviesBtn"),f=$("restoreMoviesFile");if(b)b.onclick=backupAllMovies;if(r&&f)r.onclick=function(){f.click()};if(f)f.onchange=function(){restoreMoviesFromFile(f.files&&f.files[0])}});');
+
   P.push('async function loadList(){');
-  P.push('  var pg=1,all=[];while(true){var r=await fetch("/api/movies?page="+pg+"&noshuffle=1");if(!r.ok)throw new Error("Movie list HTTP "+r.status);var d=await r.json();if(!d||!Array.isArray(d.items))throw new Error("Movie list response is invalid");all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}');
+  P.push('  var pg=1,all=[];while(true){var r=await fetch("/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}');
   P.push('  var el=$("list");');
+  P.push('  if(!all.length){el.innerHTML=\'<p style="color:#666">No movies</p>\';return}');
   P.push('  el.innerHTML="";');
   P.push('  var hdr=document.createElement("div");');
   P.push('  hdr.style.cssText="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center";');
   P.push('  hdr.innerHTML=\'<div style="font-size:14px;color:#888;flex:1">Total: \'+all.length+\'</div>\';');
-  P.push('  var backupBtn=document.createElement("button");backupBtn.className="primary small";backupBtn.style.cssText="background:#1565c0;margin:0";backupBtn.textContent="⬇ Backup All Videos";backupBtn.onclick=downloadMovieBackup;');
-  P.push('  var restoreBtn=document.createElement("button");restoreBtn.className="primary small";restoreBtn.style.cssText="background:#8e24aa;margin:0";restoreBtn.textContent="⬆ Restore Backup";restoreBtn.onclick=function(){$("movieBackupFile").click()};');
-  P.push('  hdr.appendChild(backupBtn);hdr.appendChild(restoreBtn);');
   P.push('  var bmBtn=document.createElement("button");bmBtn.className="primary small";bmBtn.style.cssText="background:#9c27b0;margin:0";bmBtn.textContent="📌 Bookmarklet";bmBtn.onclick=function(){tab("bm")};');
   P.push('  var autoBtn=document.createElement("button");autoBtn.className="primary small";autoBtn.style.cssText="background:#00c853;margin:0";autoBtn.textContent="🚀 Auto Scrape ALL";autoBtn.onclick=function(){autoScrapeAll(all)};');
   P.push('  var refAll=document.createElement("button");refAll.className="primary small";refAll.style.cssText="background:#ff9800;margin:0";refAll.textContent="🔄 Server Refresh";refAll.onclick=refreshAllBtn;');
   P.push('  hdr.appendChild(bmBtn);hdr.appendChild(autoBtn);hdr.appendChild(refAll);el.appendChild(hdr);');
-  P.push('  if(!all.length){el.insertAdjacentHTML("beforeend",'<p style="color:#666">No movies yet — you can restore a backup above.</p>');return}');
   P.push('  all.forEach(function(mv){');
   P.push('    var s=mv.thumbnail?"background-image:url(\'"+mv.thumbnail+"\')":"";');
   P.push('    var expired=mv.urlExpiry&&Date.now()>mv.urlExpiry-60000;');
@@ -1679,7 +1668,7 @@ function adminPage() {
   P.push('}');
   P.push('function updateProgress(cur,total,title){if(!progressModal)return;var pct=Math.round(cur/total*100);document.getElementById("pmText").textContent="("+cur+"/"+total+") "+title;document.getElementById("pmBar").style.width=pct+"%";document.getElementById("pmStats").textContent=pct+"%"};');
   P.push('function hideProgressModal(){if(progressModal){progressModal.remove();progressModal=null}}');
-  P.push('async function editMovie(id){var pg=1,all=[];while(true){var r=await fetch("/api/movies?page="+pg+"&noshuffle=1");if(!r.ok)throw new Error("Movie list HTTP "+r.status);var d=await r.json();if(!d||!Array.isArray(d.items))throw new Error("Movie list response is invalid");all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}var mv=all.find(function(x){return x.id===id});if(!mv)return;$("eid").value=mv.id;$("title").value=mv.title;$("embedUrl").value=mv.embedUrl||"";$("contentUrl").value=mv.contentUrl||"";$("hlsUrl").value=mv.hlsUrl||"";$("thumb").value=mv.thumbnail||"";$("previewUrl").value=mv.previewUrl||"";$("previewUrl").dataset.userEdited="1";$("vurl").value=mv.videoUrl||"";$("videoIdField").value="";$("ft").textContent="Edit Movie";$("sb").textContent="Update";$("cb").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}');
+  P.push('async function editMovie(id){var pg=1,all=[];while(true){var r=await fetch("/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}var mv=all.find(function(x){return x.id===id});if(!mv)return;$("eid").value=mv.id;$("title").value=mv.title;$("embedUrl").value=mv.embedUrl||"";$("contentUrl").value=mv.contentUrl||"";$("hlsUrl").value=mv.hlsUrl||"";$("thumb").value=mv.thumbnail||"";$("previewUrl").value=mv.previewUrl||"";$("previewUrl").dataset.userEdited="1";$("vurl").value=mv.videoUrl||"";$("videoIdField").value="";$("ft").textContent="Edit Movie";$("sb").textContent="Update";$("cb").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}');
   P.push('async function delMovie(id){if(!confirm("Delete?"))return;var r=await fetch("/api/movies/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Admin-Password":token}});if(r.ok)loadList()}');
   P.push('async function loadAds(){var r=await fetch("/api/ads");var d=await r.json();$("adTopCode").value=d.top||"";$("adMiddleCode").value=d.middle||"";$("adFooterCode").value=d.footer||"";$("adSponsorCode").value=d.sponsor||""}');
   P.push('async function saveAds(){var body={top:$("adTopCode").value,middle:$("adMiddleCode").value,footer:$("adFooterCode").value,sponsor:$("adSponsorCode").value};var m=$("adm");var r=await fetch("/api/ads",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});if(r.ok){m.textContent="Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}');
