@@ -1791,4 +1791,15 @@ function adminPage() {
   P.push('async function loadAdFrame(){try{var r=await fetch("/api/ad-frame");var d=await r.json();$("adFrameUrl").value=d.url||""}catch(e){}}');
   P.push('async function loadHomeMode(){try{var r=await fetch("/api/home-mode");var d=await r.json();$("homeHiddenToggle").checked=!!d.hidden}catch(e){}}');
   P.push('async function saveHomeMode(){var hidden=$("homeHiddenToggle").checked,m=$("hmm");try{var r=await fetch("/api/home-mode",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({hidden:hidden})});if(r.ok){m.textContent=hidden?"✅ Home content hidden (Coming Soon)":"✅ Home content visible";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}');
-  P.push('async function saveAdFr
+  P.push('async function saveAdFrame(){');
+  P.push('  var u=$("adFrameUrl").value.trim();');
+  P.push('  var m=$("afm");');
+  P.push('  try{');
+  P.push('    var r=await fetch("/api/ad-frame",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u})});');
+  P.push('    if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}');
+  P.push('  }catch(e){m.textContent=e.message;m.className="msg err show"}');
+  P.push('  setTimeout(function(){m.classList.remove("show")},2500);');
+  P.push('}');
+  P.push('<\/script></body></html>');
+  return P.join("\n");
+}
