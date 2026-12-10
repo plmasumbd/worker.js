@@ -5,8 +5,119 @@ const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
 
 // ═══════════════════════════════════════════════════════════
+// ============================================================
+// MULTI-ACCOUNT KV BACKUP / READ-FAILOVER LAYER
+// Primary = MOVIES; same-account replica = MOVIES_OLD;
+// five cross-account replicas are configured in EXT_KV_ACCOUNTS_JSON in wrangler.toml (plaintext variable).
+// IMPORTANT: writes are committed to Primary FIRST. Replicas are best-effort
+// backups. This intentionally does NOT route around a Primary quota limit.
+// Reads use replicas only if the Primary read throws; a normal missing key
+// (null) is respected to avoid resurrecting deleted/stale data.
+// ============================================================
+function createMultiAccountKV(env) {
+  const primary = env.MOVIES;
+  const localReplica = env.MOVIES_OLD;
+  let remoteReplicas = [];
+  try {
+    const parsed = JSON.parse(env.EXT_KV_ACCOUNTS_JSON || "[]");
+    if (Array.isArray(parsed)) {
+      remoteReplicas = parsed.filter(x =>
+        x && typeof x.accountId === "string" &&
+        typeof x.namespaceId === "string" && typeof x.token === "string" &&
+        x.accountId && x.namespaceId && x.token
+      );
+    }
+  } catch (e) {
+    console.error("EXT_KV_ACCOUNTS_JSON is not valid JSON", String(e));
+  }
+
+  function remoteURL(replica, key) {
+    return "https://api.cloudflare.com/client/v4/accounts/" +
+      encodeURIComponent(replica.accountId) +
+      "/storage/kv/namespaces/" + encodeURIComponent(replica.namespaceId) +
+      "/values/" + encodeURIComponent(key);
+  }
+
+  async function remotePut(replica, key, value) {
+    const response = await fetch(remoteURL(replica, key), {
+      method: "PUT",
+      headers: {
+        "Authorization": "Bearer " + replica.token,
+        "Content-Type": "application/octet-stream"
+      },
+      body: value
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error("Replica PUT HTTP " + response.status + " " + detail.slice(0, 180));
+    }
+  }
+
+  async function remoteGet(replica, key) {
+    const response = await fetch(remoteURL(replica, key), {
+      headers: { "Authorization": "Bearer " + replica.token }
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Replica GET HTTP " + response.status);
+    return await response.text();
+  }
+
+  const adapter = {
+    async get(key, options) {
+      try {
+        return await primary.get(key, options);
+      } catch (primaryError) {
+        console.error("Primary KV read failed; trying replicas", String(primaryError));
+      }
+      if (localReplica) {
+        try {
+          const value = await localReplica.get(key, options);
+          if (value !== null) return value;
+        } catch (e) { console.error("Local replica read failed", String(e)); }
+      }
+      for (const replica of remoteReplicas) {
+        try {
+          const value = await remoteGet(replica, key);
+          if (value !== null) return value;
+        } catch (e) { console.error("Remote replica read failed", String(e)); }
+      }
+      throw new Error("Primary KV and all configured replicas are unavailable for key: " + key);
+    },
+
+    async put(key, value, options) {
+      // Primary is authoritative. If it rejects a write (including quota errors),
+      // stop here: do not silently split the live database across accounts.
+      await primary.put(key, value, options);
+
+      // Backups are written only after the authoritative write succeeds.
+      const jobs = [];
+      if (localReplica) {
+        jobs.push(localReplica.put(key, value, options).catch(e => {
+          console.error("Same-account KV replica sync failed", String(e));
+        }));
+      }
+      for (const replica of remoteReplicas) {
+        jobs.push(remotePut(replica, key, value).catch(e => {
+          console.error("Cross-account KV replica sync failed", String(e));
+        }));
+      }
+      await Promise.all(jobs);
+    }
+  };
+
+  // Keep every existing env.MOVIES.get()/put() call working without
+  // rewriting the site's Admin, player, backup, or restore routes.
+  return new Proxy(env, {
+    get(target, property) {
+      if (property === "MOVIES") return adapter;
+      return Reflect.get(target, property);
+    }
+  });
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, rawEnv) {
+    const env = createMultiAccountKV(rawEnv);
     const url = new URL(request.url);
     const p = url.pathname;
 
@@ -51,7 +162,10 @@ export default {
 
     return new Response("404", { status: 404 });
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(autoRefreshAll(env)); }
+  async scheduled(event, rawEnv, ctx) {
+    const env = createMultiAccountKV(rawEnv);
+    ctx.waitUntil(autoRefreshAll(env));
+  }
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -601,37 +715,25 @@ async function backupMovies(request, env) {
 }
 
 async function restoreMovies(request, env) {
-  try {
-    if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
-    if (!env || !env.MOVIES) return json({ error: "MOVIES KV binding is missing. Check wrangler.toml and Worker bindings." }, 500);
-    const contentLength = Number(request.headers.get("Content-Length") || 0);
-    if (contentLength > 24 * 1024 * 1024) return json({ error: "Backup is too large for one Cloudflare KV value (maximum 24 MiB). No data was changed." }, 413);
-    let backup;
-    try { backup = await request.json(); } catch (e) { return json({ error: "Invalid JSON backup file: " + String(e.message || e) }, 400); }
-    const movies = Array.isArray(backup) ? backup : backup && backup.movies;
-    if (!Array.isArray(movies)) return json({ error: "Backup must contain a movies array" }, 400);
-    if (backup && !Array.isArray(backup) && backup.format && backup.format !== "adultmovie-movies-backup") return json({ error: "Unsupported backup format" }, 400);
-    if (!movies.length) return json({ error: "Empty backup rejected. No data was changed." }, 400);
-    if (movies.some(m => !m || typeof m !== "object" || !m.id)) return json({ error: "Backup contains a video without an ID" }, 400);
-    const ids = new Set();
-    for (const m of movies) {
-      const id = String(m.id);
-      if (ids.has(id)) return json({ error: "Backup contains duplicate video IDs: " + id }, 400);
-      ids.add(id);
-    }
-    const movieJson = JSON.stringify(movies);
-    const bytes = new TextEncoder().encode(movieJson).byteLength;
-    if (bytes > 24 * 1024 * 1024) return json({ error: "Video list is " + bytes + " bytes; Cloudflare KV single-value limit is about 25 MiB. No data was changed." }, 413);
-    // Only movie_list is replaced; ads and other settings remain unchanged.
-    await env.MOVIES.put("movie_list", movieJson);
-    const verifyRaw = await env.MOVIES.get("movie_list");
-    const verified = verifyRaw ? JSON.parse(verifyRaw) : [];
-    if (!Array.isArray(verified) || verified.length !== movies.length) return json({ error: "Restore verification failed", expected: movies.length, actual: Array.isArray(verified) ? verified.length : -1 }, 500);
-    return json({ success: true, restored: verified.length });
-  } catch (e) {
-    console.error("Movie restore failed:", e && e.stack ? e.stack : e);
-    return json({ error: "Restore server error", details: String(e && e.message || e) }, 500);
+  if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
+  let backup;
+  try { backup = await request.json(); } catch (e) { return json({ error: "Invalid JSON backup file" }, 400); }
+  const movies = Array.isArray(backup) ? backup : backup && backup.movies;
+  if (!Array.isArray(movies)) return json({ error: "Backup must contain a movies array" }, 400);
+  if (backup && !Array.isArray(backup) && backup.format && backup.format !== "adultmovie-movies-backup") return json({ error: "Unsupported backup format" }, 400);
+  if (movies.some(m => !m || typeof m !== "object" || !m.id)) return json({ error: "Backup contains a video without an ID" }, 400);
+  const ids = new Set();
+  for (const m of movies) {
+    const id = String(m.id);
+    if (ids.has(id)) return json({ error: "Backup contains duplicate video IDs" }, 400);
+    ids.add(id);
   }
+  // Only movie_list is replaced; ads and other settings remain unchanged.
+  await env.MOVIES.put("movie_list", JSON.stringify(movies));
+  const verifyRaw = await env.MOVIES.get("movie_list");
+  const verified = verifyRaw ? JSON.parse(verifyRaw) : [];
+  if (verified.length !== movies.length) return json({ error: "Restore verification failed", expected: movies.length, actual: verified.length }, 500);
+  return json({ success: true, restored: verified.length });
 }
 
 async function login(request) { const b = await request.json(); if (b.password === ADMIN_PASSWORD) return json({ success: true, token: ADMIN_PASSWORD }); return json({ error: "ভুল পাসওয়ার্ড" }, 401); }
@@ -1560,7 +1662,7 @@ function adminPage() {
   P.push('async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch("/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}');
 
   P.push('async function backupAllMovies(){try{var r=await fetch("/api/backup/movies",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+"): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="movies-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Backup downloaded")}catch(e){alert(e.message)}}');
-  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{if(file.size>24*1024*1024)throw new Error("Backup file exceeds the 24 MiB safe limit for one KV movie_list value");var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies)||!movies.length)throw new Error("এই ফাইলে valid, non-empty movies list পাওয়া যায়নি");if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch("/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var raw=await r.text();var d;try{d=JSON.parse(raw)}catch(parseError){throw new Error("Server returned non-JSON (HTTP "+r.status+"): "+raw.slice(0,220).replace(/\s+/g," "))}if(!r.ok||!d.success)throw new Error((d.error||("HTTP "+r.status))+(d.details?" — "+d.details:""));alert("✅ Restore complete: "+d.restored+" videos");await loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
+  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies))throw new Error("এই ফাইলে movies list পাওয়া যায়নি");if(!movies.length&&!confirm("Backup-এ 0টি ভিডিও আছে। এতে বর্তমান ভিডিও লিস্ট খালি হয়ে যাবে। Continue?"))return;if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch("/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("Restore failed: HTTP "+r.status));alert("✅ Restore complete: "+d.restored+" videos");loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
   P.push('document.addEventListener("DOMContentLoaded",function(){var b=$("backupMoviesBtn"),r=$("restoreMoviesBtn"),f=$("restoreMoviesFile");if(b)b.onclick=backupAllMovies;if(r&&f)r.onclick=function(){f.click()};if(f)f.onchange=function(){restoreMoviesFromFile(f.files&&f.files[0])}});');
 
   P.push('async function loadList(){');
@@ -1689,7 +1791,4 @@ function adminPage() {
   P.push('async function loadAdFrame(){try{var r=await fetch("/api/ad-frame");var d=await r.json();$("adFrameUrl").value=d.url||""}catch(e){}}');
   P.push('async function loadHomeMode(){try{var r=await fetch("/api/home-mode");var d=await r.json();$("homeHiddenToggle").checked=!!d.hidden}catch(e){}}');
   P.push('async function saveHomeMode(){var hidden=$("homeHiddenToggle").checked,m=$("hmm");try{var r=await fetch("/api/home-mode",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({hidden:hidden})});if(r.ok){m.textContent=hidden?"✅ Home content hidden (Coming Soon)":"✅ Home content visible";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}');
-  P.push('async function saveAdFrame(){var u=$("adFrameUrl").value.trim();var m=$("afm");try{var r=await fetch("/api/ad-frame",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u})});if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}');
-  P.push('<\/script></body></html>');
-  return P.join("\n");
-}
+  P.push('async function saveAdFr
