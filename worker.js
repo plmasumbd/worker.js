@@ -19,6 +19,8 @@ const kvWriteCooldownUntil = new Map();
 const KV_WRITE_COOLDOWN_MS = 60 * 60 * 1000;
 
 function createMultiAccountKV(env) {
+  const primary = env.MOVIES;
+  const localReplica = env.MOVIES_OLD;
   // External KV accounts are embedded here as requested (no Worker Secret).
   // Fill the four missing namespaceId values from Cloudflare KV details.
   const configuredReplicas = [
@@ -87,10 +89,10 @@ function createMultiAccountKV(env) {
     return await response.text();
   }
 
-  // Personal KV (MOVIES) and same-account MOVIES_OLD are fully excluded.
-  // ALL reads and writes use only the five independent Cloudflare accounts.
-  const stores = [];
-  const writeStores = [];
+  const stores = []; // Read sources: old Personal KV + old local backup + 5 accounts.
+  const writeStores = []; // Write targets: ONLY the 5 independent accounts.
+  if (primary) stores.push({ name: "Personal KV (read-only)", get: (k, o) => primary.get(k, o) });
+  if (localReplica) stores.push({ name: "same-account backup (read-only)", get: (k, o) => localReplica.get(k, o) });
   for (let i = 0; i < remoteReplicas.length; i++) {
     const replica = remoteReplicas[i];
     const store = {
@@ -104,7 +106,8 @@ function createMultiAccountKV(env) {
 
   const adapter = {
     async get(key, options) {
-      // Check only the five independent accounts. Personal KV is not contacted.
+      // Check every configured copy: the primary may contain an older value
+      // if its write quota was exhausted and a later write went to a backup.
       const results = await Promise.all(stores.map(async store => {
         try {
           const raw = await store.get(key, options);
@@ -131,8 +134,8 @@ function createMultiAccountKV(env) {
       const failed = [];
       if (!writeStores.length) throw new Error("No independent KV write accounts are configured");
 
-      // All writes rotate across the five independent accounts. Personal KV
-      // and same-account backup are not contacted for reads or writes.
+      // Personal KV and same-account backup are deliberately never written.
+      // Rotate writes across the five independent accounts to spread daily usage.
       const now = Date.now();
       const start = ((kvWriteCursor % writeStores.length) + writeStores.length) % writeStores.length;
       let successfulIndex = -1;
