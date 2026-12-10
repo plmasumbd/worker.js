@@ -7,6 +7,15 @@ const URL_SAFETY_MARGIN = 90 * 1000;
 // ═══════════════════════════════════════════════════════════
 export default {
   async fetch(request, env) {
+    try {
+    // Fail with a clear JSON message if the Cloudflare KV binding is missing.
+    if (!env || !env.MOVIES) {
+      return json({
+        success: false,
+        error: "Cloudflare KV binding MOVIES is missing. Add a KV namespace binding named MOVIES to this Worker."
+      }, 500);
+    }
+
     const url = new URL(request.url);
     const p = url.pathname;
 
@@ -47,9 +56,27 @@ export default {
     if (p === "/admin") return html(adminPage());
     if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
 
-    return new Response("404", { status: 404 });
+    return json({ success: false, error: "API route or page not found" }, 404);
+    } catch (error) {
+      // Keep Worker exceptions in JSON format so the admin UI can show the real cause.
+      console.error("Worker request failed:", error && error.stack ? error.stack : error);
+      return json({
+        success: false,
+        error: "Server error",
+        details: String(error && error.message ? error.message : error)
+      }, 500);
+    }
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(autoRefreshAll(env)); }
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      try {
+        if (!env || !env.MOVIES) throw new Error("Cloudflare KV binding MOVIES is missing");
+        await autoRefreshAll(env);
+      } catch (error) {
+        console.error("Scheduled refresh failed:", error && error.stack ? error.stack : error);
+      }
+    })());
+  }
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -1424,6 +1451,7 @@ function adminPage() {
   P.push('<script>');
   P.push('var token=localStorage.getItem("admin_token")||"";');
   P.push('function $(i){return document.getElementById(i)}');
+  P.push('async function readApiJson(response){var raw=await response.text();var data;try{data=JSON.parse(raw)}catch(e){var preview=String(raw||"").replace(/\\s+/g," ").slice(0,220);throw new Error("HTTP "+response.status+" "+response.statusText+" — server returned non-JSON: "+(preview||"empty response"))}if(!response.ok){throw new Error((data&&data.error?data.error:"HTTP "+response.status)+(data&&data.details?" — "+data.details:""))}return data}');
   P.push('function esc(s){return String(s).replace(/[&<>]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}');
   P.push('function fmt(n){n=parseInt(n)||0;if(n>=1e6)return(n/1e6).toFixed(1)+"M";if(n>=1e3)return(n/1e3).toFixed(1)+"K";return n}');
   P.push('function toast(msg,type){var t=$("toast");t.textContent=msg;t.className="toast show"+(type==="err"?" err":"");setTimeout(function(){t.classList.remove("show")},2500)}');
@@ -1500,10 +1528,10 @@ function adminPage() {
   P.push('  var body={title:title,embedUrl:embedUrl,contentUrl:contentUrl,hlsUrl:hlsUrl,thumbnail:thumb,previewUrl:previewUrl,videoUrl:vurl};');
   P.push('  if(eid)body.id=eid;if(!eid&&vid)body.videoId=vid;');
   P.push('  try{var r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});');
-  P.push('    var d=await r.json();');
+  P.push('    var d=await readApiJson(r);');
   P.push('    if(r.ok){m.textContent=eid?"Updated":"Added";m.className="msg ok show";reset();loadList();setTimeout(function(){m.classList.remove("show")},2500)}');
   P.push('    else{m.textContent=d.error||"Failed";m.className="msg err show"}');
-  P.push('  }catch(e){m.textContent="Error: "+e.message;m.className="msg err show"}');
+  P.push('  }catch(e){m.textContent="Save failed: "+e.message;m.className="msg err show"}');
   P.push('}');
   P.push('async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch("/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}');
 
