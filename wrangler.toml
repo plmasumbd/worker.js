@@ -1,7 +1,8 @@
+
 name = "workerjs"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
 [[kv_namespaces]]
 binding = "MOVIES"
-id = "f002f7d585224a0f92c4bd0da4084f19"
+id = "a96acfe717124dafa56bbcd77e32b124"
