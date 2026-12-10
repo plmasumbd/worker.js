@@ -827,17 +827,21 @@ async function getTrendingMovies(env) {
   const sorted = list.map(m => ({ m, score: (m.views || 0) + Math.random() * 500 })).sort((a, b) => b.score - a.score).slice(0, 8).map(x => x.m);
   return json({ items: sorted });
 }
+// Read-only view tracking: never write movie_list for ordinary page views.
+// The old implementation rewrote the entire movie_list on every view and
+// replicated that write to every KV backup, exhausting daily KV write limits.
 async function trackView(request, env) {
   try {
     const b = await request.json();
+    if (!b || !b.id) return json({ error: "ID required" }, 400);
     const raw = await env.MOVIES.get("movie_list");
     const list = raw ? JSON.parse(raw) : [];
-    const idx = list.findIndex(m => m.id === b.id);
-    if (idx === -1) return json({ error: "Not found" }, 404);
-    if (!list[idx].views) list[idx].views = Math.floor(Math.random() * 4500) + 500;
-    list[idx].views += Math.floor(Math.random() * 8) + 1;
-    await env.MOVIES.put("movie_list", JSON.stringify(list));
-    return json({ success: true, views: list[idx].views });
+    const movie = list.find(m => m.id === b.id);
+    if (!movie) return json({ error: "Not found" }, 404);
+    // Keep the last saved count. Accurate persistent counting needs a
+    // separate counter service; KV should not be rewritten on every view.
+    const views = Math.max(0, Number(movie.views) || 0);
+    return json({ success: true, views, counted: false });
   } catch (e) { return json({ error: e.message }, 500); }
 }
 
