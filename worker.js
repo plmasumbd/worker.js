@@ -601,25 +601,37 @@ async function backupMovies(request, env) {
 }
 
 async function restoreMovies(request, env) {
-  if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
-  let backup;
-  try { backup = await request.json(); } catch (e) { return json({ error: "Invalid JSON backup file" }, 400); }
-  const movies = Array.isArray(backup) ? backup : backup && backup.movies;
-  if (!Array.isArray(movies)) return json({ error: "Backup must contain a movies array" }, 400);
-  if (backup && !Array.isArray(backup) && backup.format && backup.format !== "adultmovie-movies-backup") return json({ error: "Unsupported backup format" }, 400);
-  if (movies.some(m => !m || typeof m !== "object" || !m.id)) return json({ error: "Backup contains a video without an ID" }, 400);
-  const ids = new Set();
-  for (const m of movies) {
-    const id = String(m.id);
-    if (ids.has(id)) return json({ error: "Backup contains duplicate video IDs" }, 400);
-    ids.add(id);
+  try {
+    if (request.headers.get("X-Admin-Password") !== ADMIN_PASSWORD) return json({ error: "Unauthorized" }, 401);
+    if (!env || !env.MOVIES) return json({ error: "MOVIES KV binding is missing. Check wrangler.toml and Worker bindings." }, 500);
+    const contentLength = Number(request.headers.get("Content-Length") || 0);
+    if (contentLength > 24 * 1024 * 1024) return json({ error: "Backup is too large for one Cloudflare KV value (maximum 24 MiB). No data was changed." }, 413);
+    let backup;
+    try { backup = await request.json(); } catch (e) { return json({ error: "Invalid JSON backup file: " + String(e.message || e) }, 400); }
+    const movies = Array.isArray(backup) ? backup : backup && backup.movies;
+    if (!Array.isArray(movies)) return json({ error: "Backup must contain a movies array" }, 400);
+    if (backup && !Array.isArray(backup) && backup.format && backup.format !== "adultmovie-movies-backup") return json({ error: "Unsupported backup format" }, 400);
+    if (!movies.length) return json({ error: "Empty backup rejected. No data was changed." }, 400);
+    if (movies.some(m => !m || typeof m !== "object" || !m.id)) return json({ error: "Backup contains a video without an ID" }, 400);
+    const ids = new Set();
+    for (const m of movies) {
+      const id = String(m.id);
+      if (ids.has(id)) return json({ error: "Backup contains duplicate video IDs: " + id }, 400);
+      ids.add(id);
+    }
+    const movieJson = JSON.stringify(movies);
+    const bytes = new TextEncoder().encode(movieJson).byteLength;
+    if (bytes > 24 * 1024 * 1024) return json({ error: "Video list is " + bytes + " bytes; Cloudflare KV single-value limit is about 25 MiB. No data was changed." }, 413);
+    // Only movie_list is replaced; ads and other settings remain unchanged.
+    await env.MOVIES.put("movie_list", movieJson);
+    const verifyRaw = await env.MOVIES.get("movie_list");
+    const verified = verifyRaw ? JSON.parse(verifyRaw) : [];
+    if (!Array.isArray(verified) || verified.length !== movies.length) return json({ error: "Restore verification failed", expected: movies.length, actual: Array.isArray(verified) ? verified.length : -1 }, 500);
+    return json({ success: true, restored: verified.length });
+  } catch (e) {
+    console.error("Movie restore failed:", e && e.stack ? e.stack : e);
+    return json({ error: "Restore server error", details: String(e && e.message || e) }, 500);
   }
-  // Only movie_list is replaced; ads and other settings remain unchanged.
-  await env.MOVIES.put("movie_list", JSON.stringify(movies));
-  const verifyRaw = await env.MOVIES.get("movie_list");
-  const verified = verifyRaw ? JSON.parse(verifyRaw) : [];
-  if (verified.length !== movies.length) return json({ error: "Restore verification failed", expected: movies.length, actual: verified.length }, 500);
-  return json({ success: true, restored: verified.length });
 }
 
 async function login(request) { const b = await request.json(); if (b.password === ADMIN_PASSWORD) return json({ success: true, token: ADMIN_PASSWORD }); return json({ error: "ভুল পাসওয়ার্ড" }, 401); }
@@ -1548,7 +1560,7 @@ function adminPage() {
   P.push('async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch("/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}');
 
   P.push('async function backupAllMovies(){try{var r=await fetch("/api/backup/movies",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+"): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="movies-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Backup downloaded")}catch(e){alert(e.message)}}');
-  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies))throw new Error("এই ফাইলে movies list পাওয়া যায়নি");if(!movies.length&&!confirm("Backup-এ 0টি ভিডিও আছে। এতে বর্তমান ভিডিও লিস্ট খালি হয়ে যাবে। Continue?"))return;if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch("/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("Restore failed: HTTP "+r.status));alert("✅ Restore complete: "+d.restored+" videos");loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
+  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{if(file.size>24*1024*1024)throw new Error("Backup file exceeds the 24 MiB safe limit for one KV movie_list value");var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies)||!movies.length)throw new Error("এই ফাইলে valid, non-empty movies list পাওয়া যায়নি");if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch("/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var raw=await r.text();var d;try{d=JSON.parse(raw)}catch(parseError){throw new Error("Server returned non-JSON (HTTP "+r.status+"): "+raw.slice(0,220).replace(/\s+/g," "))}if(!r.ok||!d.success)throw new Error((d.error||("HTTP "+r.status))+(d.details?" — "+d.details:""));alert("✅ Restore complete: "+d.restored+" videos");await loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
   P.push('document.addEventListener("DOMContentLoaded",function(){var b=$("backupMoviesBtn"),r=$("restoreMoviesBtn"),f=$("restoreMoviesFile");if(b)b.onclick=backupAllMovies;if(r&&f)r.onclick=function(){f.click()};if(f)f.onchange=function(){restoreMoviesFromFile(f.files&&f.files[0])}});');
 
   P.push('async function loadList(){');
