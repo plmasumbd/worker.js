@@ -7,16 +7,18 @@ const URL_SAFETY_MARGIN = 90 * 1000;
 // ═══════════════════════════════════════════════════════════
 // ============================================================
 // MULTI-ACCOUNT KV BACKUP / READ-FAILOVER LAYER
-// Primary = MOVIES (f002f7d585224a0f92c4bd0da4084f19);
-// Legacy same-account fallback = MOVIES_OLD (a96acfe717124dafa56bbcd77e32b124).
-// Five cross-account fallbacks are configured inline below (no Worker Secret).
-// Writes try Main first, then each fallback in order only when the previous write
-// fails. Reads compare versioned values across configured stores and keep legacy
-// unwrapped values readable. A normal missing key is not treated as a failure.
+// Reads can use MOVIES, MOVIES_OLD and all five independent accounts.
+// WRITES use ONLY the five independent accounts; the Personal KV and same-account
+// backup are never write targets. Writes rotate across the five accounts and
+// temporarily skip an account after a failed write. Reads compare versions.
 // ============================================================
+// Module-isolate state: spread writes across the five independent KV accounts.
+// A failed account is skipped temporarily in this Worker isolate.
+let kvWriteCursor = 0;
+const kvWriteCooldownUntil = new Map();
+const KV_WRITE_COOLDOWN_MS = 60 * 60 * 1000;
+
 function createMultiAccountKV(env) {
-  const primary = env.MOVIES;
-  const localReplica = env.MOVIES_OLD;
   // External KV accounts are embedded here as requested (no Worker Secret).
   // Fill the four missing namespaceId values from Cloudflare KV details.
   const configuredReplicas = [
@@ -85,18 +87,24 @@ function createMultiAccountKV(env) {
     return await response.text();
   }
 
+  // Personal KV (MOVIES) and same-account MOVIES_OLD are fully excluded.
+  // ALL reads and writes use only the five independent Cloudflare accounts.
   const stores = [];
-  if (primary) stores.push({ name: "primary", put: (k, v, o) => primary.put(k, v, o), get: (k, o) => primary.get(k, o) });
-  if (localReplica) stores.push({ name: "local backup", put: (k, v, o) => localReplica.put(k, v, o), get: (k, o) => localReplica.get(k, o) });
+  const writeStores = [];
   for (let i = 0; i < remoteReplicas.length; i++) {
     const replica = remoteReplicas[i];
-    stores.push({ name: "external backup " + (i + 1), put: (k, v) => remotePut(replica, k, v), get: k => remoteGet(replica, k) });
+    const store = {
+      name: replica.name,
+      put: (k, v) => remotePut(replica, k, v),
+      get: k => remoteGet(replica, k)
+    };
+    stores.push(store);
+    writeStores.push(store);
   }
 
   const adapter = {
     async get(key, options) {
-      // Check every configured copy: the primary may contain an older value
-      // if its write quota was exhausted and a later write went to a backup.
+      // Check only the five independent accounts. Personal KV is not contacted.
       const results = await Promise.all(stores.map(async store => {
         try {
           const raw = await store.get(key, options);
@@ -121,33 +129,46 @@ function createMultiAccountKV(env) {
     async put(key, value, options) {
       const packed = packValue(value);
       const failed = [];
-      let successfulIndex = -1;
+      if (!writeStores.length) throw new Error("No independent KV write accounts are configured");
 
-      // Fail over in order: main KV -> same-account backup -> external accounts.
-      // The first namespace that accepts the write becomes the successful write.
-      for (let i = 0; i < stores.length; i++) {
+      // All writes rotate across the five independent accounts. Personal KV
+      // and same-account backup are not contacted for reads or writes.
+      const now = Date.now();
+      const start = ((kvWriteCursor % writeStores.length) + writeStores.length) % writeStores.length;
+      let successfulIndex = -1;
+      for (let step = 0; step < writeStores.length; step++) {
+        const i = (start + step) % writeStores.length;
+        const store = writeStores[i];
+        const cooldownUntil = kvWriteCooldownUntil.get(store.name) || 0;
+        if (cooldownUntil > now) {
+          failed.push(store.name + ": temporarily skipped after a previous failure");
+          continue;
+        }
         try {
-          await stores[i].put(key, packed, options);
+          await store.put(key, packed, options);
           successfulIndex = i;
-          console.log("KV write accepted by " + stores[i].name + " for key " + key);
+          kvWriteCursor = (i + 1) % writeStores.length;
+          kvWriteCooldownUntil.delete(store.name);
+          console.log("KV write accepted by " + store.name + " for key " + key);
           break;
         } catch (error) {
-          failed.push(stores[i].name + ": " + String(error));
-          console.error("KV write failed on " + stores[i].name + "; trying next account", String(error));
+          failed.push(store.name + ": " + String(error));
+          kvWriteCooldownUntil.set(store.name, Date.now() + KV_WRITE_COOLDOWN_MS);
+          console.error("KV write failed on " + store.name + "; cooling down and trying next account", String(error));
         }
       }
 
       if (successfulIndex === -1) {
-        throw new Error("All configured KV accounts rejected write for " + key + ". " + failed.join(" | "));
+        throw new Error("All independent KV write accounts are unavailable for " + key + ". " + failed.join(" | "));
       }
 
-      // Deliberately do NOT write to all accounts: that would consume every
-      // account's quota at the same time. Each successful write uses only the
-      // first account that accepts it; the next account is used after failure.
+      // Only one account receives each write. The next write starts at the next
+      // account, preventing all writes from concentrating on a single account.
     }
   };
 
-  // Existing routes continue using env.MOVIES.get()/put() unchanged.
+  // Existing routes keep using env.MOVIES.get()/put(); the adapter routes all
+  // writes exclusively to the five independent accounts.
   return new Proxy(env, {
     get(target, property) {
       if (property === "MOVIES") return adapter;
@@ -157,7 +178,7 @@ function createMultiAccountKV(env) {
 }
 
 export default {
-  async fetch(request, rawEnv) {
+  async fetch(request, rawEnv, ctx) {
     const env = createMultiAccountKV(rawEnv);
     const url = new URL(request.url);
     const p = url.pathname;
