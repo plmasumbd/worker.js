@@ -1,188 +1,13 @@
 // ═══════════════════════════════════════════════════════════
-const ADMIN_PASSWORD = "admin123";
+const ADMIN_PASSWORD = "FRONTEND_API_DISABLED";
+const API_BASE = "https://cc.rexo.top";
 const PAGE_SIZE = 30;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
 
 // ═══════════════════════════════════════════════════════════
-// ============================================================
-// MULTI-ACCOUNT KV BACKUP / READ-FAILOVER LAYER
-// Reads can use MOVIES, MOVIES_OLD and all five independent accounts.
-// WRITES use ONLY the five independent accounts; the Personal KV and same-account
-// backup are never write targets. Writes rotate across the five accounts and
-// temporarily skip an account after a failed write. Reads compare versions.
-// ============================================================
-// Module-isolate state: spread writes across the five independent KV accounts.
-// A failed account is skipped temporarily in this Worker isolate.
-let kvWriteCursor = 0;
-const kvWriteCooldownUntil = new Map();
-const KV_WRITE_COOLDOWN_MS = 60 * 60 * 1000;
-
-function createMultiAccountKV(env) {
-  const primary = env.MOVIES;
-  const localReplica = env.MOVIES_OLD;
-  // External KV accounts are embedded here as requested (no Worker Secret).
-  // Fill the four missing namespaceId values from Cloudflare KV details.
-  const configuredReplicas = [
-    { name: "MOVIES_1", accountId: "61660821e69dbc17259f8d9265c943d1", namespaceId: "3e65474b6d3c4d859e5a76ed97ef0643", token: "cfut_UVDJwwaNffl6Iz4Dt70p0NwK87rBI2gswcW8pNJb98facd05" },
-    { name: "MOVIES_2", accountId: "3240ab566be76c34954d3c32b2e9a448", namespaceId: "2025f738c81c4358bd24a9a36ac9f713", token: "cfut_Voe0zaaVUx0KIkCOCVP8dWqHJYxsWom8v1lmWIwk53381433" },
-    { name: "MOVIES_3", accountId: "bf282e08a73fb343cb807469fd771d97", namespaceId: "945953811fca40459ed4ab5f7eda49e8", token: "cfut_vIzJX7dTB9Vj3Nkdxiv8e2vp5pKoDKqefGfTUND1271458f4" },
-    { name: "MOVIES_4", accountId: "420e5bbd64a80c621af41b8c277708d2", namespaceId: "fec37108d03a4a3f823dab9b4b1915d5", token: "cfut_VnozXsdLwPt631mp4pOxe28Ufa83VqNdaRs19D8Z76c61a26" },
-    { name: "MOVIES_5", accountId: "81ad182660bcc983b1e84c6f5b43e781", namespaceId: "da17b5ac49f54e499774e9ca6c296a33", token: "cfut_j7zO6BlwaKpbgUec0UAS4KxE0aHcRdx8IbSVeNhLa19c4cef" }
-  ];
-  const remoteReplicas = configuredReplicas.filter(x =>
-    x.accountId && x.namespaceId && x.token &&
-    !x.namespaceId.startsWith("PASTE_")
-  );
-
-  // Values written by this adapter carry a timestamp so a read can select
-  // the newest copy when a previous namespace has reached its write quota.
-  // Old values without this wrapper remain readable (version 0).
-  const VALUE_PREFIX = "__REXO_KV_FAILOVER_V1__";
-  function packValue(value) {
-    const version = Date.now() * 1000 + Math.floor(Math.random() * 1000);
-    return VALUE_PREFIX + JSON.stringify({ version, value: String(value) });
-  }
-  function unpackValue(raw) {
-    if (typeof raw !== "string" || !raw.startsWith(VALUE_PREFIX)) {
-      return raw === null ? null : { version: 0, value: raw };
-    }
-    try {
-      const parsed = JSON.parse(raw.slice(VALUE_PREFIX.length));
-      if (parsed && typeof parsed.value === "string" && Number.isFinite(parsed.version)) {
-        return { version: parsed.version, value: parsed.value };
-      }
-    } catch (e) {
-      console.error("Could not decode failover KV value", String(e));
-    }
-    return { version: 0, value: raw };
-  }
-
-  function remoteURL(replica, key) {
-    return "https://api.cloudflare.com/client/v4/accounts/" +
-      encodeURIComponent(replica.accountId) +
-      "/storage/kv/namespaces/" + encodeURIComponent(replica.namespaceId) +
-      "/values/" + encodeURIComponent(key);
-  }
-
-  async function remotePut(replica, key, value) {
-    const response = await fetch(remoteURL(replica, key), {
-      method: "PUT",
-      headers: {
-        "Authorization": "Bearer " + replica.token,
-        "Content-Type": "application/octet-stream"
-      },
-      body: value
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new Error("Replica PUT HTTP " + response.status + " " + detail.slice(0, 180));
-    }
-  }
-
-  async function remoteGet(replica, key) {
-    const response = await fetch(remoteURL(replica, key), {
-      headers: { "Authorization": "Bearer " + replica.token }
-    });
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Replica GET HTTP " + response.status);
-    return await response.text();
-  }
-
-  const stores = []; // Read sources: old Personal KV + old local backup + 5 accounts.
-  const writeStores = []; // Write targets: ONLY the 5 independent accounts.
-  if (primary) stores.push({ name: "Personal KV (read-only)", get: (k, o) => primary.get(k, o) });
-  if (localReplica) stores.push({ name: "same-account backup (read-only)", get: (k, o) => localReplica.get(k, o) });
-  for (let i = 0; i < remoteReplicas.length; i++) {
-    const replica = remoteReplicas[i];
-    const store = {
-      name: replica.name,
-      put: (k, v) => remotePut(replica, k, v),
-      get: k => remoteGet(replica, k)
-    };
-    stores.push(store);
-    writeStores.push(store);
-  }
-
-  const adapter = {
-    async get(key, options) {
-      // Check every configured copy: the primary may contain an older value
-      // if its write quota was exhausted and a later write went to a backup.
-      const results = await Promise.all(stores.map(async store => {
-        try {
-          const raw = await store.get(key, options);
-          return { store: store.name, item: unpackValue(raw), error: null };
-        } catch (error) {
-          console.error("KV read failed on " + store.name, String(error));
-          return { store: store.name, item: null, error };
-        }
-      }));
-      const available = results.filter(x => x.item !== null);
-      if (available.length) {
-        available.sort((a, b) => b.item.version - a.item.version);
-        return available[0].item.value;
-      }
-      const errors = results.filter(x => x.error);
-      if (errors.length === stores.length && errors.length) {
-        throw new Error("All configured KV accounts failed to read key: " + key);
-      }
-      return null;
-    },
-
-    async put(key, value, options) {
-      const packed = packValue(value);
-      const failed = [];
-      if (!writeStores.length) throw new Error("No independent KV write accounts are configured");
-
-      // Personal KV and same-account backup are deliberately never written.
-      // Rotate writes across the five independent accounts to spread daily usage.
-      const now = Date.now();
-      const start = ((kvWriteCursor % writeStores.length) + writeStores.length) % writeStores.length;
-      let successfulIndex = -1;
-      for (let step = 0; step < writeStores.length; step++) {
-        const i = (start + step) % writeStores.length;
-        const store = writeStores[i];
-        const cooldownUntil = kvWriteCooldownUntil.get(store.name) || 0;
-        if (cooldownUntil > now) {
-          failed.push(store.name + ": temporarily skipped after a previous failure");
-          continue;
-        }
-        try {
-          await store.put(key, packed, options);
-          successfulIndex = i;
-          kvWriteCursor = (i + 1) % writeStores.length;
-          kvWriteCooldownUntil.delete(store.name);
-          console.log("KV write accepted by " + store.name + " for key " + key);
-          break;
-        } catch (error) {
-          failed.push(store.name + ": " + String(error));
-          kvWriteCooldownUntil.set(store.name, Date.now() + KV_WRITE_COOLDOWN_MS);
-          console.error("KV write failed on " + store.name + "; cooling down and trying next account", String(error));
-        }
-      }
-
-      if (successfulIndex === -1) {
-        throw new Error("All independent KV write accounts are unavailable for " + key + ". " + failed.join(" | "));
-      }
-
-      // Only one account receives each write. The next write starts at the next
-      // account, preventing all writes from concentrating on a single account.
-    }
-  };
-
-  // Existing routes keep using env.MOVIES.get()/put(); the adapter routes all
-  // writes exclusively to the five independent accounts.
-  return new Proxy(env, {
-    get(target, property) {
-      if (property === "MOVIES") return adapter;
-      return Reflect.get(target, property);
-    }
-  });
-}
-
 export default {
-  async fetch(request, rawEnv, ctx) {
-    const env = createMultiAccountKV(rawEnv);
+  async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.pathname;
 
@@ -190,34 +15,23 @@ export default {
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-Admin-Password", "Access-Control-Max-Age": "86400" } });
     }
 
-    if (p === "/api/movies" && request.method === "GET") return listMovies(env, url);
-    if (p === "/api/backup/movies" && request.method === "GET") return backupMovies(request, env);
-    if (p === "/api/restore/movies" && request.method === "POST") return restoreMovies(request, env);
-    if (p === "/api/movies" && request.method === "POST") return addMovie(request, env);
-    if (p === "/api/movies/update" && request.method === "POST") return updateMovie(request, env);
-    if (p.startsWith("/api/movies/") && request.method === "DELETE") return deleteMovie(request, env, p);
-    if (p === "/api/login" && request.method === "POST") return login(request);
-    if (p === "/api/check-auth" && request.method === "GET") return checkAuth(request);
-    if (p === "/api/ads" && request.method === "GET") return getAds(env);
-    if (p === "/api/ads" && request.method === "POST") return saveAds(request, env);
-    if (p === "/api/home-mode" && request.method === "GET") return getHomeMode(env);
-    if (p === "/api/home-mode" && request.method === "POST") return saveHomeMode(request, env);
-    if (p === "/api/interval-link" && request.method === "GET") return getIntervalLink(env);
-    if (p === "/api/interval-link" && request.method === "POST") return saveIntervalLink(request, env);
-    if (p === "/api/ad-frame" && request.method === "GET") return getAdFrame(env);
-    if (p === "/api/ad-frame" && request.method === "POST") return saveAdFrame(request, env);
-    if (p === "/api/movie" && request.method === "GET") return getSingleMovie(env, url);
-    if (p === "/api/fetch-source" && request.method === "POST") return fetchSourceData(request);
-    if (p === "/api/refresh-movie" && request.method === "POST") return refreshMovie(request, env);
-    if (p === "/api/refresh-all" && request.method === "POST") return refreshAll(request, env);
-    if (p === "/api/bulk-update-links" && request.method === "POST") return bulkUpdateLinks(request, env);
-    if (p === "/api/silent-refresh" && request.method === "POST") return silentRefresh(request, env);
-    if (p === "/api/auto-content" && request.method === "POST") return autoContent(request, env);
-    if (p === "/api/movies/related" && request.method === "GET") return getRelatedMovies(env, url);
-    if (p === "/api/movies/trending" && request.method === "GET") return getTrendingMovies(env);
-    if (p === "/api/movies/track-view" && request.method === "POST") return trackView(request, env);
-    if (p === "/api/debug-embed" && request.method === "GET") return debugEmbed(url);
-    if (p === "/api/stream" && request.method === "GET") return streamVideo(request, env, url, ctx);
+    if (p === "/migration/settings-backup" && request.method === "GET") {
+      const auth = request.headers.get("X-Admin-Password") || "";
+      const check = await fetch(API_BASE + "/api/check-auth", { headers: { "X-Admin-Password": auth } }).catch(() => null);
+      if (!check || !check.ok) return new Response("Unauthorized", { status: 401 });
+      const keys = ["ads_config", "ads_code", "home_hidden", "interval_link", "interval_seconds", "interval_first_delay", "ad_frame_url"];
+      const settings = {};
+      for (const key of keys) settings[key] = await env.MOVIES.get(key);
+      const backup = { format: "adultmovie-settings-backup", version: 1, createdAt: new Date().toISOString(), settings };
+      return new Response(JSON.stringify(backup, null, 2), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="adultmovie-settings-backup.json"',
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+    if (p.startsWith("/api/")) return new Response("API moved to https://cc.rexo.top", { status: 410, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (p === "/sitemap.xml") return sitemap(env);
@@ -226,10 +40,6 @@ export default {
     if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
 
     return new Response("404", { status: 404 });
-  },
-  async scheduled(event, rawEnv, ctx) {
-    const env = createMultiAccountKV(rawEnv);
-    ctx.waitUntil(autoRefreshAll(env));
   }
 };
 
@@ -268,7 +78,7 @@ function isUrlExpired(url) {
 }
 
 // ═══════════════════════════════════════════════════════════
-async function streamVideo(request, env, url, ctx) {
+async function streamVideo(request, env, url) {
   const id = url.searchParams.get("id");
   if (!id) return new Response("ID required", { status: 400 });
   const raw = await env.MOVIES.get("movie_list");
@@ -332,12 +142,7 @@ async function streamVideo(request, env, url, ctx) {
           if (fresh.hlsUrl) list[idx].hlsUrl = fresh.hlsUrl;
           list[idx].lastRefresh = Date.now();
           list[idx].urlExpiry = getUrlExpiry(fresh.contentUrl);
-          // Saving the refreshed URL is best-effort. A KV quota/backup write
-          // failure must never discard a video response that was fetched successfully.
-          const savePromise = env.MOVIES.put("movie_list", JSON.stringify(list))
-            .catch(error => console.error("Could not save refreshed movie URL:", String(error)));
-          if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(savePromise);
-          else savePromise.catch(() => {});
+          await env.MOVIES.put("movie_list", JSON.stringify(list));
           return buildStreamResponse(up2, fresh.contentUrl);
         }
       } catch (e) {}
@@ -897,21 +702,17 @@ async function getTrendingMovies(env) {
   const sorted = list.map(m => ({ m, score: (m.views || 0) + Math.random() * 500 })).sort((a, b) => b.score - a.score).slice(0, 8).map(x => x.m);
   return json({ items: sorted });
 }
-// Read-only view tracking: never write movie_list for ordinary page views.
-// The old implementation rewrote the entire movie_list on every view and
-// replicated that write to every KV backup, exhausting daily KV write limits.
 async function trackView(request, env) {
   try {
     const b = await request.json();
-    if (!b || !b.id) return json({ error: "ID required" }, 400);
     const raw = await env.MOVIES.get("movie_list");
     const list = raw ? JSON.parse(raw) : [];
-    const movie = list.find(m => m.id === b.id);
-    if (!movie) return json({ error: "Not found" }, 404);
-    // Keep the last saved count. Accurate persistent counting needs a
-    // separate counter service; KV should not be rewritten on every view.
-    const views = Math.max(0, Number(movie.views) || 0);
-    return json({ success: true, views, counted: false });
+    const idx = list.findIndex(m => m.id === b.id);
+    if (idx === -1) return json({ error: "Not found" }, 404);
+    if (!list[idx].views) list[idx].views = Math.floor(Math.random() * 4500) + 500;
+    list[idx].views += Math.floor(Math.random() * 8) + 1;
+    await env.MOVIES.put("movie_list", JSON.stringify(list));
+    return json({ success: true, views: list[idx].views });
   } catch (e) { return json({ error: e.message }, 500); }
 }
 
@@ -951,7 +752,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <header><a href="https://adultmovie.top/" class="logo" aria-label="AdultMovie.top Home">AdultMovie.top</a><button type="button" class="search-toggle" id="homeSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleHomeSearch()">⌕</button><form class="search-box search-hidden" onsubmit="event.preventDefault();triggerSearch()"><span class="search-icon" aria-hidden="true">⌕</span><input id="searchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form></header>
 <div class="box"><div class="ad" id="adTop"></div><div class="ad" id="adSponsor"></div><div id="grid" class="grid"></div><div class="ad" id="adMiddle"></div><div id="pager" class="pager"></div><div class="ad" id="adBot"></div><div class="ad" id="adFooter"></div></div>
 <script>
-var SEED=Math.random().toString(36).substring(2,12),P=1,S=new URLSearchParams(location.search).get("search")||"",AD_FRAME_URL="",MIDDLE_AD_CODE="",MIDDLE_AD_SEQ=0;
+var API_BASE="https://cc.rexo.top";var SEED=Math.random().toString(36).substring(2,12),P=1,S=new URLSearchParams(location.search).get("search")||"",AD_FRAME_URL="",MIDDLE_AD_CODE="",MIDDLE_AD_SEQ=0;
 function $(i){return document.getElementById(i)}
 function getWatched(){try{return JSON.parse(localStorage.getItem("watched_ids")||"[]")}catch(e){return[]}}
 function fmt(n){n=parseInt(n)||0;if(n>=1e6)return(n/1e6).toFixed(1)+"M";if(n>=1e3)return(n/1e3).toFixed(1)+"K";return n}
@@ -960,9 +761,9 @@ function toggleHomeSearch(){var f=$("searchInput").closest("form"),b=$("homeSear
 function triggerSearch(){S=$("searchInput").value.trim();P=1;var u=new URL("https://adultmovie.top/");if(S)u.searchParams.set("search",S);location.href=u.pathname+u.search;}
 (function(){var lastY=window.scrollY||0,ticking=false;window.addEventListener("scroll",function(){if(ticking)return;ticking=true;requestAnimationFrame(function(){var y=window.scrollY||0,nav=document.querySelector("header");if(nav){if(y<40||y<lastY-3)nav.classList.remove("nav-hidden");else if(y>lastY+3)nav.classList.add("nav-hidden")}lastY=y;ticking=false})},{passive:true})})();
 function injectAds(id,code){var c=$(id);if(!c)return;c.innerHTML="";var t=document.createElement("div");t.innerHTML=code;var sc=[];Array.from(t.childNodes).forEach(function(n){if(n.tagName==="SCRIPT"){var s=document.createElement("script");if(n.src)s.src=n.src;else s.textContent=n.textContent;sc.push(s)}else{c.appendChild(n.cloneNode(true))}});sc.forEach(function(s){c.appendChild(s)})}
-async function loadAds(){if(localStorage.getItem("admin_token"))return;try{var r=await fetch("/api/ads");var d=await r.json();if(d.top)injectAds("adTop",d.top);if(d.middle){MIDDLE_AD_CODE=d.middle;placeRandomMiddleBanner()}if(d.footer)injectAds("adFooter",d.footer);if(d.sponsor)injectAds("adSponsor",d.sponsor);else if(d.code){injectAds("adTop",d.code);injectAds("adFooter",d.code)}}catch(e){}}
+async function loadAds(){if(localStorage.getItem("admin_token"))return;try{var r=await fetch(API_BASE + "/api/ads");var d=await r.json();if(d.top)injectAds("adTop",d.top);if(d.middle){MIDDLE_AD_CODE=d.middle;placeRandomMiddleBanner()}if(d.footer)injectAds("adFooter",d.footer);if(d.sponsor)injectAds("adSponsor",d.sponsor);else if(d.code){injectAds("adTop",d.code);injectAds("adFooter",d.code)}}catch(e){}}
 function placeRandomMiddleBanner(){var g=$("grid");if(!g||!MIDDLE_AD_CODE||localStorage.getItem("admin_token"))return;var old=document.getElementById("randomMiddleBanner");if(old)old.remove();var banner=document.createElement("div");banner.className="ad";banner.id="randomMiddleBanner"+(++MIDDLE_AD_SEQ);banner.style.gridColumn="1 / -1";var cards=Array.from(g.children).filter(function(n){return n.classList&&n.classList.contains("card")});if(!cards.length)return;var slot=Math.floor(Math.random()*(cards.length+1));g.insertBefore(banner,cards[slot]||null);var t=document.createElement("div");t.innerHTML=MIDDLE_AD_CODE;var scripts=[];Array.from(t.childNodes).forEach(function(n){if(n.tagName==="SCRIPT"){var sc=document.createElement("script");if(n.src)sc.src=n.src;else sc.textContent=n.textContent;scripts.push(sc)}else{banner.appendChild(n.cloneNode(true))}});scripts.forEach(function(sc){banner.appendChild(sc)})}
-async function loadAdFrameUrl(){try{var r=await fetch("/api/ad-frame");var d=await r.json();AD_FRAME_URL=(d.url||"").trim()}catch(e){}}
+async function loadAdFrameUrl(){try{var r=await fetch(API_BASE + "/api/ad-frame");var d=await r.json();AD_FRAME_URL=(d.url||"").trim()}catch(e){}}
 
 function hiddenIframe(url){
   return new Promise(function(resolve){
@@ -1036,7 +837,7 @@ async function silentScrape(movie){
     if(!html){movie._scraping=false;return false}
     var links=extractVideoUrlsClient(html);
     if(!links.hd&&!links.hls){movie._scraping=false;return false}
-    var r=await fetch("/api/silent-refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movie.id,videoUrl:links.hd,hlsUrl:links.hls})});
+    var r=await fetch(API_BASE + "/api/silent-refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movie.id,videoUrl:links.hd,hlsUrl:links.hls})});
     var d=await r.json();
     if(d&&d.ok){if(links.hd){movie.contentUrl=links.hd;movie.videoUrl=links.hd}if(links.hls)movie.hlsUrl=links.hls;movie.urlExpiry=Date.now()+(5*60*1000)}
     movie._scraping=false;
@@ -1050,8 +851,8 @@ function bgScrape(movies){
 
 async function load(p){
   P=p;
-  try{var hm=await fetch("/api/home-mode");var hmd=await hm.json();if(hmd.hidden){var gg=$("grid");gg.innerHTML="";gg.style.display="block";gg.innerHTML='<div style="min-height:55vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px"><div style="font-size:clamp(48px,12vw,110px);font-weight:900;letter-spacing:4px;color:#ff315f;text-shadow:0 0 25px rgba(255,49,95,.3);">COMING SOON</div></div>';$("pager").innerHTML="";var rm=document.getElementById("randomMiddleBanner");if(rm)rm.remove();if(MIDDLE_AD_CODE)injectAds("adMiddle",MIDDLE_AD_CODE);return;}$("grid").style.display="";}catch(e){}
-  var u="/api/movies?page="+p+"&seed="+encodeURIComponent(SEED);
+  try{var hm=await fetch(API_BASE + "/api/home-mode");var hmd=await hm.json();if(hmd.hidden){var gg=$("grid");gg.innerHTML="";gg.style.display="block";gg.innerHTML='<div style="min-height:55vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px"><div style="font-size:clamp(48px,12vw,110px);font-weight:900;letter-spacing:4px;color:#ff315f;text-shadow:0 0 25px rgba(255,49,95,.3);">COMING SOON</div></div>';$("pager").innerHTML="";var rm=document.getElementById("randomMiddleBanner");if(rm)rm.remove();if(MIDDLE_AD_CODE)injectAds("adMiddle",MIDDLE_AD_CODE);return;}$("grid").style.display="";}catch(e){}
+  var u=API_BASE+"/api/movies?page="+p+"&seed="+encodeURIComponent(SEED);
   var w=getWatched().join(",");
   if(w)u+="&watched="+encodeURIComponent(w);
   if(S)u+="&search="+encodeURIComponent(S);
@@ -1132,9 +933,18 @@ loadAdFrameUrl().then(function(){load(1)});
 // 🎬 Watch Page
 // ═══════════════════════════════════════════════════════════
 async function watchPage(id, env) {
-  const raw = id ? await env.MOVIES.get("movie_list") : null;
-  const movies = raw ? JSON.parse(raw) : [];
-  const movie = movies.find(m => String(m.id) === String(id));
+  let movie = null;
+  if (id) {
+    try {
+      const response = await fetch(API_BASE + "/api/movie?id=" + encodeURIComponent(id), { headers: { "Accept": "application/json" } });
+      if (response.ok) {
+        const payload = await response.json();
+        movie = payload && payload.movie ? payload.movie : null;
+      }
+    } catch (error) {
+      console.error("Backend movie lookup failed:", error);
+    }
+  }
   if (!movie) return new Response("Video not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" } });
   // Decode common HTML entities before writing real, readable server-rendered text.
   const decodeEntities = value => String(value || "")
@@ -1229,6 +1039,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 </div>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 <script>
+var API_BASE="https://cc.rexo.top";
 function $(i){return document.getElementById(i)}
 function toggleWatchSearch(){var f=$("watchSearchInput").closest("form"),b=$("watchSearchToggle"),closed=f.classList.toggle("search-hidden");b.setAttribute("aria-expanded",String(!closed));b.setAttribute("aria-label",closed?"Open search":"Close search");if(!closed)setTimeout(function(){$("watchSearchInput").focus()},220)}
 function searchVideos(){var q=$("watchSearchInput").value.trim();var u=new URL("https://adultmovie.top/");if(q)u.searchParams.set("search",q);location.href=u.pathname+u.search;}
@@ -1311,7 +1122,7 @@ async function silentScrape(movie){
     if(!html)return false;
     var links=extractVideoUrlsClient(html);
     if(!links.hd && !links.hls)return false;
-    var r=await fetch("/api/silent-refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movie.id,videoUrl:links.hd,hlsUrl:links.hls})});
+    var r=await fetch(API_BASE + "/api/silent-refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movie.id,videoUrl:links.hd,hlsUrl:links.hls})});
     var d=await r.json();
     if(d&&d.ok){if(links.hd){movie.contentUrl=links.hd;movie.videoUrl=links.hd}if(links.hls)movie.hlsUrl=links.hls;return true}
     return false;
@@ -1326,7 +1137,7 @@ async function getAdConfigFast(){
   var now=Date.now();
   if(adConfigCache!==null&&(now-adConfigTime)<300000)return adConfigCache;
   try{
-    var r=await fetch("/api/interval-link");
+    var r=await fetch(API_BASE + "/api/interval-link");
     var d=await r.json();
     adConfigCache=d;
     adConfigTime=now;
@@ -1380,7 +1191,7 @@ async function loadData(){
     if(cfg&&cfg.url&&cfg.url.trim())showAdWithContent(cfg.url.trim());
   });
   try{
-    var r=await fetch("/api/movie?id="+id);
+    var r=await fetch(API_BASE + "/api/movie?id="+id);
     if(!r.ok)throw new Error("Not found");
     var d=await r.json();
     movieData=d.movie;
@@ -1407,15 +1218,15 @@ async function loadData(){
 }
 
 
-function trackView(){if(!movieData)return;fetch("/api/movies/track-view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movieData.id})}).then(function(r){return r.json()}).then(function(d){if(d.success&&d.views){movieData.views=d.views;renderMeta()}}).catch(function(){})}
+function trackView(){if(!movieData)return;fetch(API_BASE + "/api/movies/track-view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movieData.id})}).then(function(r){return r.json()}).then(function(d){if(d.success&&d.views){movieData.views=d.views;renderMeta()}}).catch(function(){})}
 function renderMeta(){if(!movieData)return;$("metaBar").innerHTML='<span class="views">👁️ '+fmt(movieData.views||0)+' views</span>'}
-async function loadRelated(){if(!id)return;try{var r=await fetch("/api/movies/related?id="+encodeURIComponent(id));if(!r.ok)throw new Error("Related request failed");var d=await r.json();var g=$("relatedGrid");g.innerHTML="";if(!d.items||!d.items.length){g.innerHTML='<p style="color:#777">No similar videos found</p>';return}d.items.forEach(function(m){var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+encodeURIComponent(m.id);a.style.position="relative";var s=m.thumbnail?"background-image:url('"+String(m.thumbnail).replace(/'/g,"%27")+"')":"";a.innerHTML='<div class="rthumb" style="'+s+'"></div><div class="rinfo"><h4>'+esc(m.title||"")+'</h4><div class="rviews">👁 '+fmt(m.views||0)+'</div></div>';var v=null,t=null;function start(){if(v||!m.previewUrl)return;v=document.createElement("video");v.muted=true;v.loop=true;v.playsInline=true;v.preload="metadata";v.src=m.previewUrl;v.style.cssText="position:absolute;inset:0;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#000";v.onerror=function(){if(v){v.remove();v=null}};a.querySelector(".rthumb").appendChild(v);v.play().catch(function(){})}function stop(){if(t){clearTimeout(t);t=null}if(v){v.pause();v.remove();v=null}}a.addEventListener("mouseenter",function(){if(m.previewUrl)t=setTimeout(start,350)});a.addEventListener("mouseleave",stop);a.addEventListener("touchstart",function(){start();setTimeout(stop,4000)},{passive:true});g.appendChild(a)})}catch(e){var g=$("relatedGrid");if(g)g.innerHTML='<p style="color:#999">Could not load similar videos</p>'}}
-async function loadTrending(){try{var r=await fetch("/api/movies/trending");var d=await r.json();var g=$("trendingList");g.innerHTML="";if(!d.items)return;d.items.forEach(function(m,i){var a=document.createElement("a");a.className="tcard";a.href="/watch?id="+m.id;var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";a.innerHTML='<div class="tthumb" style="'+s+'"><div class="tnum">#'+(i+1)+'</div></div><div class="tinfo"><h4>'+esc(m.title)+'</h4><div class="tviews">👁 '+fmt(m.views||0)+' views</div></div>';g.appendChild(a)})}catch(e){}}
+async function loadRelated(){if(!id)return;try{var r=await fetch(API_BASE + "/api/movies/related?id="+encodeURIComponent(id));if(!r.ok)throw new Error("Related request failed");var d=await r.json();var g=$("relatedGrid");g.innerHTML="";if(!d.items||!d.items.length){g.innerHTML='<p style="color:#777">No similar videos found</p>';return}d.items.forEach(function(m){var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+encodeURIComponent(m.id);a.style.position="relative";var s=m.thumbnail?"background-image:url('"+String(m.thumbnail).replace(/'/g,"%27")+"')":"";a.innerHTML='<div class="rthumb" style="'+s+'"></div><div class="rinfo"><h4>'+esc(m.title||"")+'</h4><div class="rviews">👁 '+fmt(m.views||0)+'</div></div>';var v=null,t=null;function start(){if(v||!m.previewUrl)return;v=document.createElement("video");v.muted=true;v.loop=true;v.playsInline=true;v.preload="metadata";v.src=m.previewUrl;v.style.cssText="position:absolute;inset:0;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#000";v.onerror=function(){if(v){v.remove();v=null}};a.querySelector(".rthumb").appendChild(v);v.play().catch(function(){})}function stop(){if(t){clearTimeout(t);t=null}if(v){v.pause();v.remove();v=null}}a.addEventListener("mouseenter",function(){if(m.previewUrl)t=setTimeout(start,350)});a.addEventListener("mouseleave",stop);a.addEventListener("touchstart",function(){start();setTimeout(stop,4000)},{passive:true});g.appendChild(a)})}catch(e){var g=$("relatedGrid");if(g)g.innerHTML='<p style="color:#999">Could not load similar videos</p>'}}
+async function loadTrending(){try{var r=await fetch(API_BASE + "/api/movies/trending");var d=await r.json();var g=$("trendingList");g.innerHTML="";if(!d.items)return;d.items.forEach(function(m,i){var a=document.createElement("a");a.className="tcard";a.href="/watch?id="+m.id;var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";a.innerHTML='<div class="tthumb" style="'+s+'"><div class="tnum">#'+(i+1)+'</div></div><div class="tinfo"><h4>'+esc(m.title)+'</h4><div class="tviews">👁 '+fmt(m.views||0)+' views</div></div>';g.appendChild(a)})}catch(e){}}
 
 async function loadBottomAdFrame(){
   if(localStorage.getItem("admin_token"))return;
   try{
-    var r=await fetch("/api/ad-frame");
+    var r=await fetch(API_BASE + "/api/ad-frame");
     var d=await r.json();
     if(!d.url||!d.url.trim())return;
     var box=$("adFrameBottom");
@@ -1491,14 +1302,14 @@ function playContent(){
     }else{
       activeQuality="hd";
       qs.value="hd";
-      v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();
+      v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();
       v.load();
     }
   }else{
-    v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();
+    v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();
     v.load();
   }
-  try{fetch("/api/ads").then(function(r){return r.json()}).then(function(ad){if(localStorage.getItem("admin_token"))return;if(ad.top)injectAds("watchTopAd",ad.top);if(ad.middle)injectAds("adBox",ad.middle);if(ad.sponsor)injectAds("watchSponsorAd",ad.sponsor);if(ad.footer)injectAds("watchFooterAd",ad.footer);else if(ad.code)injectAds("watchFooterAd",ad.code)})}catch(e){}
+  try{fetch(API_BASE + "/api/ads").then(function(r){return r.json()}).then(function(ad){if(localStorage.getItem("admin_token"))return;if(ad.top)injectAds("watchTopAd",ad.top);if(ad.middle)injectAds("adBox",ad.middle);if(ad.sponsor)injectAds("watchSponsorAd",ad.sponsor);if(ad.footer)injectAds("watchFooterAd",ad.footer);else if(ad.code)injectAds("watchFooterAd",ad.code)})}catch(e){}
 }
 function switchQuality(q){
   if(!videoEl||!movieData)return;
@@ -1507,10 +1318,10 @@ function switchQuality(q){
   activeQuality=q;
   if(activeHls){try{activeHls.destroy()}catch(e){}activeHls=null}
   v.pause();v.removeAttribute("src");v.load();
-  if(q==="hd"){v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();v.load()}
+  if(q==="hd"){v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();v.load()}
   else if(v.canPlayType("application/vnd.apple.mpegurl")){v.src=movieData.hlsUrl;v.load()}
   else if(window.Hls&&Hls.isSupported()){activeHls=new Hls({enableWorker:true});activeHls.loadSource(movieData.hlsUrl);activeHls.attachMedia(v)}
-  else{alert("এই ব্রাউজারে HLS support নেই");$("qualitySelect").value="hd";activeQuality="hd";v.src="/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd";v.load();return}
+  else{alert("এই ব্রাউজারে HLS support নেই");$("qualitySelect").value="hd";activeQuality="hd";v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd";v.load();return}
   var restored=false;
   function restore(){if(restored)return;restored=true;try{v.currentTime=at}catch(e){}if(wasPlaying)v.play().catch(function(){})}
   v.addEventListener("loadedmetadata",restore,{once:true});
@@ -1532,8 +1343,22 @@ loadBottomAdFrame();
 
 // XML sitemap for every published watch page
 async function sitemap(env) {
-  const raw = await env.MOVIES.get("movie_list");
-  const list = raw ? JSON.parse(raw) : [];
+  const list = [];
+  try {
+    const first = await fetch(API_BASE + "/api/movies?page=1&noshuffle=1");
+    if (!first.ok) throw new Error("Backend returned " + first.status);
+    const firstData = await first.json();
+    list.push(...(firstData.items || []));
+    const totalPages = Math.max(1, Number(firstData.totalPages || 1));
+    for (let page = 2; page <= totalPages; page++) {
+      const response = await fetch(API_BASE + "/api/movies?page=" + page + "&noshuffle=1");
+      if (!response.ok) break;
+      const data = await response.json();
+      list.push(...(data.items || []));
+    }
+  } catch (error) {
+    return new Response("Sitemap backend unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
   const escXml = v => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   const urls = ['<url><loc>https://adultmovie.top/</loc></url>'];
   for (const m of list) {
@@ -1616,7 +1441,7 @@ function adminPage() {
   P.push('<div class="preview-box"><h4>💡 Preview Auto-Detect</h4><p class="hint" style="color:#aaddff;margin:0">থাম্বনেইল লিংক <code>xn_1_t.jpg</code> হলে → <code>preview.mp4</code> অটো সেট হবে। হাতে override করতে উপরের ফিল্ডে লিখুন।</p></div>');
   P.push('<label>Video URL / Embed</label><textarea id="vurl"></textarea>');
   P.push('<button class="primary" id="sb">Add Movie</button><button class="primary hidden" style="background:#333" id="cb" type="button">Cancel</button><div id="am" class="msg"></div></div>');
-  P.push('<div class="card"><h2>All Movies</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="primary" type="button" id="backupMoviesBtn" style="background:#087f5b">⬇️ Backup All Videos</button><button class="primary" type="button" id="restoreMoviesBtn" style="background:#8e44ad">⬆️ Restore Backup</button><input type="file" id="restoreMoviesFile" accept=".json,application/json" style="display:none"></div><p style="color:#999;font-size:12px;margin-bottom:12px">Backup/Restore শুধু ভিডিওর তথ্য (movie_list) নিয়ে কাজ করবে; Ads ও অন্যান্য Settings অপরিবর্তিত থাকবে।</p><div id="list"></div></div>');
+  P.push('<div class="card"><h2>All Movies</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="primary" type="button" id="backupMoviesBtn" style="background:#087f5b">⬇️ Backup All Videos</button><button class="primary" type="button" id="restoreMoviesBtn" style="background:#8e44ad">⬆️ Restore Backup</button><input type="file" id="restoreMoviesFile" accept=".json,application/json" style="display:none"><button class="primary" type="button" id="backupSettingsBtn" style="background:#0b7285">⬇️ Backup Site Settings</button><button class="primary" type="button" id="restoreSettingsBtn" style="background:#5f3dc4">⬆️ Restore Site Settings</button><input type="file" id="restoreSettingsFile" accept=".json,application/json" style="display:none"></div><p style="color:#999;font-size:12px;margin-bottom:12px">Backup/Restore শুধু ভিডিওর তথ্য (movie_list) নিয়ে কাজ করবে; Ads ও অন্যান্য Settings অপরিবর্তিত থাকবে।</p><div id="list"></div></div>');
   P.push('</div>');
   P.push('<div id="tad" class="hidden">');
   P.push('<div class="card"><h2>📢 Ad Slots</h2>');
@@ -1650,6 +1475,7 @@ function adminPage() {
   P.push('</div></div>');
 
   P.push('<script>');
+  P.push('var API_BASE="https://cc.rexo.top";');
   P.push('var token=localStorage.getItem("admin_token")||"";');
   P.push('function $(i){return document.getElementById(i)}');
   P.push('function esc(s){return String(s).replace(/[&<>]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}');
@@ -1679,8 +1505,8 @@ function adminPage() {
   P.push(' if(token)verify().then(function(ok){if(ok)show()});');
   P.push('});');
 
-  P.push('async function verify(){try{var r=await fetch("/api/check-auth",{headers:{"X-Admin-Password":token}});return r.ok}catch(e){return false}}');
-  P.push('async function doLogin(){var pwd=$("pwd").value;var m=$("lm");try{var r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pwd})});var d=await r.json();if(r.ok){token=d.token;localStorage.setItem("admin_token",token);show()}else{m.textContent=d.error||"Failed";m.className="msg err show"}}catch(e){m.textContent="Error: "+e.message;m.className="msg err show"}}');
+  P.push('async function verify(){try{var r=await fetch(API_BASE + "/api/check-auth",{headers:{"X-Admin-Password":token}});return r.ok}catch(e){return false}}');
+  P.push('async function doLogin(){var pwd=$("pwd").value;var m=$("lm");try{var r=await fetch(API_BASE + "/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pwd})});var d=await r.json();if(r.ok){token=d.token;localStorage.setItem("admin_token",token);show()}else{m.textContent=d.error||"Failed";m.className="msg err show"}}catch(e){m.textContent="Error: "+e.message;m.className="msg err show"}}');
   P.push('function show(){$("login").classList.add("hidden");$("content").classList.remove("hidden");loadList();loadAds();loadIntervalLink();loadAdFrame();loadHomeMode()}');
   P.push('function logout(){localStorage.removeItem("admin_token");location.reload()}');
   P.push('function tab(n){');
@@ -1724,7 +1550,7 @@ function adminPage() {
   P.push('  var previewUrl=$("previewUrl").value.trim();');
   P.push('  var vurl=$("vurl").value.trim();var vid=$("videoIdField").value.trim();var m=$("am");');
   P.push('  if(!title||(!vurl&&!contentUrl&&!embedUrl)){m.textContent="Title ও URL দরকার";m.className="msg err show";return}');
-  P.push('  var u=eid?"/api/movies/update":"/api/movies";');
+  P.push('  var u=eid?API_BASE+"/api/movies/update":API_BASE+"/api/movies";');
   P.push('  var body={title:title,embedUrl:embedUrl,contentUrl:contentUrl,hlsUrl:hlsUrl,thumbnail:thumb,previewUrl:previewUrl,videoUrl:vurl};');
   P.push('  if(eid)body.id=eid;if(!eid&&vid)body.videoId=vid;');
   P.push('  try{var r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});');
@@ -1733,14 +1559,16 @@ function adminPage() {
   P.push('    else{m.textContent=d.error||"Failed";m.className="msg err show"}');
   P.push('  }catch(e){m.textContent="Error: "+e.message;m.className="msg err show"}');
   P.push('}');
-  P.push('async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch("/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}');
+  P.push('async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch(API_BASE + "/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}');
 
-  P.push('async function backupAllMovies(){try{var r=await fetch("/api/backup/movies",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+"): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="movies-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Backup downloaded")}catch(e){alert(e.message)}}');
-  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies))throw new Error("এই ফাইলে movies list পাওয়া যায়নি");if(!movies.length&&!confirm("Backup-এ 0টি ভিডিও আছে। এতে বর্তমান ভিডিও লিস্ট খালি হয়ে যাবে। Continue?"))return;if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch("/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("Restore failed: HTTP "+r.status));alert("✅ Restore complete: "+d.restored+" videos");loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
-  P.push('document.addEventListener("DOMContentLoaded",function(){var b=$("backupMoviesBtn"),r=$("restoreMoviesBtn"),f=$("restoreMoviesFile");if(b)b.onclick=backupAllMovies;if(r&&f)r.onclick=function(){f.click()};if(f)f.onchange=function(){restoreMoviesFromFile(f.files&&f.files[0])}});');
+  P.push('async function backupAllMovies(){try{var r=await fetch(API_BASE + "/api/backup/movies",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+"): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="movies-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Backup downloaded")}catch(e){alert(e.message)}}');
+  P.push('async function restoreMoviesFromFile(file){if(!file)return;try{var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies))throw new Error("এই ফাইলে movies list পাওয়া যায়নি");if(!movies.length&&!confirm("Backup-এ 0টি ভিডিও আছে। এতে বর্তমান ভিডিও লিস্ট খালি হয়ে যাবে। Continue?"))return;if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান KV-এর movie_list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch(API_BASE + "/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("Restore failed: HTTP "+r.status));alert("✅ Restore complete: "+d.restored+" videos");loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}');
+  P.push('async function backupSiteSettings(){try{var r=await fetch("/migration/settings-backup",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok)throw new Error("Settings backup failed (HTTP "+r.status+")");var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="adultmovie-settings-backup.json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Settings backup downloaded")}catch(e){alert(e.message)}}');
+  P.push('async function restoreSiteSettingsFromFile(file){if(!file)return;try{var data=JSON.parse(await file.text());if(!confirm("এই ফাইল থেকে Ads ও Site Settings Restore হবে। Continue?"))return;var r=await fetch(API_BASE+"/api/restore/settings",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||"Settings restore failed");alert("✅ Settings restored: "+d.restored);loadAds();loadIntervalLink();loadAdFrame();loadHomeMode()}catch(e){alert("Settings restore failed: "+e.message)}finally{$("restoreSettingsFile").value=""}}');
+  P.push('document.addEventListener("DOMContentLoaded",function(){var b=$("backupMoviesBtn"),r=$("restoreMoviesBtn"),f=$("restoreMoviesFile"),sb=$("backupSettingsBtn"),sr=$("restoreSettingsBtn"),sf=$("restoreSettingsFile");if(b)b.onclick=backupAllMovies;if(r&&f)r.onclick=function(){f.click()};if(f)f.onchange=function(){restoreMoviesFromFile(f.files&&f.files[0])};if(sb)sb.onclick=backupSiteSettings;if(sr&&sf)sr.onclick=function(){sf.click()};if(sf)sf.onchange=function(){restoreSiteSettingsFromFile(sf.files&&sf.files[0])}});');
 
   P.push('async function loadList(){');
-  P.push('  var pg=1,all=[];while(true){var r=await fetch("/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}');
+  P.push('  var pg=1,all=[];while(true){var r=await fetch(API_BASE + "/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}');
   P.push('  var el=$("list");');
   P.push('  if(!all.length){el.innerHTML=\'<p style="color:#666">No movies</p>\';return}');
   P.push('  el.innerHTML="";');
@@ -1784,7 +1612,7 @@ function adminPage() {
   P.push('    if(!html)throw new Error("empty");');
   P.push('    var vu=extractUrlsFromHtml(html);');
   P.push('    if(!vu.hd&&!vu.hls){btn.textContent="❌";toast("URL not found","err");setTimeout(function(){btn.textContent=old;btn.disabled=false},2000);return}');
-  P.push('    var r=await fetch("/api/refresh-movie",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({id:mv.id,html:html})});');
+  P.push('    var r=await fetch(API_BASE + "/api/refresh-movie",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({id:mv.id,html:html})});');
   P.push('    var d=await r.json();');
   P.push('    if(d.success){btn.textContent="✓";btn.style.background="#4caf50";toast("✅ Saved!")}');
   P.push('    else{btn.textContent="❌";toast(d.error||"Failed","err")}');
@@ -1807,7 +1635,7 @@ function adminPage() {
   P.push('    await sleep(800);');
   P.push('  }');
   P.push('  updateProgress(expired.length,expired.length,"Saving...");');
-  P.push('  if(updates.length>0){try{await fetch("/api/bulk-update-links",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({updates:updates})})}catch(e){}}');
+  P.push('  if(updates.length>0){try{await fetch(API_BASE + "/api/bulk-update-links",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({updates:updates})})}catch(e){}}');
   P.push('  hideProgressModal();');
   P.push('  alert("✅ "+success+"  ❌ "+failed);');
   P.push('  loadList();');
@@ -1856,24 +1684,16 @@ function adminPage() {
   P.push('}');
   P.push('function updateProgress(cur,total,title){if(!progressModal)return;var pct=Math.round(cur/total*100);document.getElementById("pmText").textContent="("+cur+"/"+total+") "+title;document.getElementById("pmBar").style.width=pct+"%";document.getElementById("pmStats").textContent=pct+"%"};');
   P.push('function hideProgressModal(){if(progressModal){progressModal.remove();progressModal=null}}');
-  P.push('async function editMovie(id){var pg=1,all=[];while(true){var r=await fetch("/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}var mv=all.find(function(x){return x.id===id});if(!mv)return;$("eid").value=mv.id;$("title").value=mv.title;$("embedUrl").value=mv.embedUrl||"";$("contentUrl").value=mv.contentUrl||"";$("hlsUrl").value=mv.hlsUrl||"";$("thumb").value=mv.thumbnail||"";$("previewUrl").value=mv.previewUrl||"";$("previewUrl").dataset.userEdited="1";$("vurl").value=mv.videoUrl||"";$("videoIdField").value="";$("ft").textContent="Edit Movie";$("sb").textContent="Update";$("cb").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}');
-  P.push('async function delMovie(id){if(!confirm("Delete?"))return;var r=await fetch("/api/movies/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Admin-Password":token}});if(r.ok)loadList()}');
-  P.push('async function loadAds(){var r=await fetch("/api/ads");var d=await r.json();$("adTopCode").value=d.top||"";$("adMiddleCode").value=d.middle||"";$("adFooterCode").value=d.footer||"";$("adSponsorCode").value=d.sponsor||""}');
-  P.push('async function saveAds(){var body={top:$("adTopCode").value,middle:$("adMiddleCode").value,footer:$("adFooterCode").value,sponsor:$("adSponsorCode").value};var m=$("adm");var r=await fetch("/api/ads",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});if(r.ok){m.textContent="Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}');
-  P.push('async function loadIntervalLink(){try{var r=await fetch("/api/interval-link");var d=await r.json();$("intervalLinkInput").value=d.url||"";$("intervalSecondsInput").value=d.seconds||60;$("intervalFirstDelayInput").value=d.firstDelay||15}catch(e){}}');
-  P.push('async function saveIntervalLink(){var u=$("intervalLinkInput").value.trim();var s=parseInt($("intervalSecondsInput").value)||60;var f=parseInt($("intervalFirstDelayInput").value)||15;var m=$("ilm");if(s<5){m.textContent="Min 5s";m.className="msg err show";return}try{var r=await fetch("/api/interval-link",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u,seconds:s,firstDelay:f})});if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}');
-  P.push('async function loadAdFrame(){try{var r=await fetch("/api/ad-frame");var d=await r.json();$("adFrameUrl").value=d.url||""}catch(e){}}');
-  P.push('async function loadHomeMode(){try{var r=await fetch("/api/home-mode");var d=await r.json();$("homeHiddenToggle").checked=!!d.hidden}catch(e){}}');
-  P.push('async function saveHomeMode(){var hidden=$("homeHiddenToggle").checked,m=$("hmm");try{var r=await fetch("/api/home-mode",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({hidden:hidden})});if(r.ok){m.textContent=hidden?"✅ Home content hidden (Coming Soon)":"✅ Home content visible";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}');
-  P.push('async function saveAdFrame(){');
-  P.push('  var u=$("adFrameUrl").value.trim();');
-  P.push('  var m=$("afm");');
-  P.push('  try{');
-  P.push('    var r=await fetch("/api/ad-frame",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u})});');
-  P.push('    if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}');
-  P.push('  }catch(e){m.textContent=e.message;m.className="msg err show"}');
-  P.push('  setTimeout(function(){m.classList.remove("show")},2500);');
-  P.push('}');
+  P.push('async function editMovie(id){var pg=1,all=[];while(true){var r=await fetch(API_BASE + "/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}var mv=all.find(function(x){return x.id===id});if(!mv)return;$("eid").value=mv.id;$("title").value=mv.title;$("embedUrl").value=mv.embedUrl||"";$("contentUrl").value=mv.contentUrl||"";$("hlsUrl").value=mv.hlsUrl||"";$("thumb").value=mv.thumbnail||"";$("previewUrl").value=mv.previewUrl||"";$("previewUrl").dataset.userEdited="1";$("vurl").value=mv.videoUrl||"";$("videoIdField").value="";$("ft").textContent="Edit Movie";$("sb").textContent="Update";$("cb").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}');
+  P.push('async function delMovie(id){if(!confirm("Delete?"))return;var r=await fetch(API_BASE + "/api/movies/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Admin-Password":token}});if(r.ok)loadList()}');
+  P.push('async function loadAds(){var r=await fetch(API_BASE + "/api/ads");var d=await r.json();$("adTopCode").value=d.top||"";$("adMiddleCode").value=d.middle||"";$("adFooterCode").value=d.footer||"";$("adSponsorCode").value=d.sponsor||""}');
+  P.push('async function saveAds(){var body={top:$("adTopCode").value,middle:$("adMiddleCode").value,footer:$("adFooterCode").value,sponsor:$("adSponsorCode").value};var m=$("adm");var r=await fetch(API_BASE + "/api/ads",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});if(r.ok){m.textContent="Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}');
+  P.push('async function loadIntervalLink(){try{var r=await fetch(API_BASE + "/api/interval-link");var d=await r.json();$("intervalLinkInput").value=d.url||"";$("intervalSecondsInput").value=d.seconds||60;$("intervalFirstDelayInput").value=d.firstDelay||15}catch(e){}}');
+  P.push('async function saveIntervalLink(){var u=$("intervalLinkInput").value.trim();var s=parseInt($("intervalSecondsInput").value)||60;var f=parseInt($("intervalFirstDelayInput").value)||15;var m=$("ilm");if(s<5){m.textContent="Min 5s";m.className="msg err show";return}try{var r=await fetch(API_BASE + "/api/interval-link",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u,seconds:s,firstDelay:f})});if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}');
+  P.push('async function loadAdFrame(){try{var r=await fetch(API_BASE + "/api/ad-frame");var d=await r.json();$("adFrameUrl").value=d.url||""}catch(e){}}');
+  P.push('async function loadHomeMode(){try{var r=await fetch(API_BASE + "/api/home-mode");var d=await r.json();$("homeHiddenToggle").checked=!!d.hidden}catch(e){}}');
+  P.push('async function saveHomeMode(){var hidden=$("homeHiddenToggle").checked,m=$("hmm");try{var r=await fetch(API_BASE + "/api/home-mode",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({hidden:hidden})});if(r.ok){m.textContent=hidden?"✅ Home content hidden (Coming Soon)":"✅ Home content visible";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}');
+  P.push('async function saveAdFrame(){var u=$("adFrameUrl").value.trim();var m=$("afm");try{var r=await fetch(API_BASE + "/api/ad-frame",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u})});if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}');
   P.push('<\/script></body></html>');
   return P.join("\n");
 }
