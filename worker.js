@@ -253,7 +253,9 @@ async function load(p){
       var adCard=document.createElement("div");
       adCard.className="card";
       adCard.style.cursor="default";
-      adCard.innerHTML='<div class="thumb" style="background:#000;position:relative;overflow:hidden;"><iframe src="'+AD_FRAME_URL.replace(/"/g,"&quot;")+'" style="position:absolute;inset:0;width:100%;height:100%;border:0;" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"></iframe></div><div class="info"><h3 style="color:#ff9800">📢 Sponsored</h3></div>';
+      adCard.innerHTML='<div class="thumb" style="background:#000;position:relative;overflow:hidden;"><iframe src="'+AD_FRAME_URL.replace(/"/g,"&quot;")+'" class="sponsor-desk" style="position:absolute;top:0;left:0;width:1280px;height:720px;border:0;transform-origin:0 0;transform:scale(0.2);" loading="lazy" scrolling="no" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"></iframe></div><div class="info"><h3 style="color:#ff9800">📢 Sponsored</h3></div>';
+      // Desktop-size site (1280x720) shrunk to fit the video-card box, so nothing gets cut off
+      (function(card){var th=card.querySelector(".thumb"),fr=card.querySelector("iframe.sponsor-desk");if(!th||!fr)return;function fit(){var w=th.clientWidth||200;fr.style.transform="scale("+(w/1280)+")"}fit();setTimeout(fit,50);if(window.ResizeObserver){new ResizeObserver(fit).observe(th)}else{window.addEventListener("resize",fit)}})(adCard);
       // Sponsored card stays in its original fixed position (after the third video card)
       var kids=g.children;
       g.insertBefore(adCard,kids[Math.min(3,kids.length)]);
