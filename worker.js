@@ -23,9 +23,15 @@ export default {
     if (p === "/admin") return html(adminPage());
     if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
 
-    return new Response("404", { status: 404 });
+    return goHomePage(404);
   }
 };
+
+// Wrong link / missing video -> show a short note and go to the main home page after 1 second
+function goHomePage(status) {
+  const page = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,follow"><meta http-equiv="refresh" content="1;url=/"><title>Page not found | AdultMovie</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f0f0f;color:#eee;font-family:system-ui,sans-serif;text-align:center}a{color:#ff315f}</style></head><body><div><h2 style="color:#ff315f;margin:0 0 10px">Page not found</h2><p>Going to home page... <a href="/">Go now</a></p></div><script>setTimeout(function(){location.replace("/")},1000)</script></body></html>';
+  return new Response(page, { status: status || 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, follow" } });
+}
 
 function html(s) { return new Response(s, { headers: { "Content-Type": "text/html; charset=utf-8" } }); }
 
@@ -280,7 +286,7 @@ async function watchPage(id, env) {
       console.error("Backend movie lookup failed:", error);
     }
   }
-  if (!movie) return new Response("Video not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" } });
+  if (!movie) return goHomePage(404);
   // Decode common HTML entities before writing real, readable server-rendered text.
   const decodeEntities = value => String(value || "")
     .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
@@ -555,6 +561,7 @@ async function loadData(){
     loadRelated();
   }catch(e){
     $("t").textContent="Video Not Found";
+    setTimeout(function(){location.replace("/")},1000);
     $("loadingBox").style.display="none";
     $("videoError").classList.add("show");
     $("adOverlay").classList.remove("show");
