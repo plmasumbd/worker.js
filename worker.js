@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════
 const ADMIN_PASSWORD = "FRONTEND_API_DISABLED";
 const API_BASE = "https://cc.rexo.top";
-const PAGE_SIZE = 30;
+const PAGE_SIZE = 20;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
 
