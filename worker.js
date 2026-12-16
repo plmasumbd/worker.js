@@ -287,7 +287,7 @@ function sugBuild(titles){
     for(var i=0;i<words.length;i++){
       var text=words.slice(i).join(" ");var low=text.toLowerCase();
       if(seen[low])continue;seen[low]=1;
-      out.push({text:text,low:low,wc:words.length-i,start:i===0?0:1});
+      out.push({text:text,low:low,wc:words.length-i,start:i===0?0:1,full:words.join(" ")});
     }
   });
   return out;
@@ -310,14 +310,26 @@ function sugLoad(){
   return SUG_LOADING;
 }
 function sugFind(q){
-  q=sugNorm(q);if(!q||!SUG_CANDS)return [];
-  var hits=SUG_CANDS.filter(function(c){return c.low.indexOf(q)===0});
-  hits.sort(function(a,b){
-    var a4=a.wc>=4?0:1,b4=b.wc>=4?0:1;if(a4!==b4)return a4-b4;
-    var da=a.low.length-q.length,db=b.low.length-q.length;if(da!==db)return da-db;
-    return a.start-b.start;
-  });
-  return hits.slice(0,10);
+  var qn=sugNorm(q);if(!qn||!SUG_CANDS)return [];
+  var k=qn.split(" ").length;
+  var hits=SUG_CANDS.filter(function(c){return c.low.indexOf(qn)===0});
+  function group(n){var cnt={},txt={};hits.forEach(function(c){var w=c.text.split(" ");if(w.length<n)return;var t=w.slice(0,n).join(" "),l=t.toLowerCase();cnt[l]=(cnt[l]||0)+1;if(!txt[l])txt[l]=t});return Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]||a.length-b.length}).map(function(l){return txt[l]})}
+  var out=[],seen={};
+  function add(t){var l=t.toLowerCase();if(seen[l]||out.length>=10)return;seen[l]=1;out.push({text:t})}
+  // 1) one full word (prefer words with 4+ letters), e.g. "d" -> "dever"
+  var ones=group(k);
+  function lastLen(t){var w=t.split(" ");return w[w.length-1].length}
+  var best=ones.filter(function(t){return lastLen(t)>=4})[0]||ones[0];
+  if(best)add(best);
+  // 2) that word + the next word, then other 2-word matches, e.g. "dever movie"
+  var twos=group(k+1),bl=best?best.toLowerCase()+" ":"";
+  twos.filter(function(t){return t.toLowerCase().indexOf(bl)===0}).forEach(add);
+  twos.forEach(add);
+  // 3) full titles
+  var fulls=hits.slice().sort(function(a,b){return (a.start-b.start)||(a.full.length-b.full.length)});
+  fulls.forEach(function(c){add(c.full)});
+  ones.forEach(add);
+  return out;
 }
 function initSuggest(inputId,onPick){
   var inp=document.getElementById(inputId);if(!inp)return;
@@ -817,7 +829,7 @@ function sugBuild(titles){
     for(var i=0;i<words.length;i++){
       var text=words.slice(i).join(" ");var low=text.toLowerCase();
       if(seen[low])continue;seen[low]=1;
-      out.push({text:text,low:low,wc:words.length-i,start:i===0?0:1});
+      out.push({text:text,low:low,wc:words.length-i,start:i===0?0:1,full:words.join(" ")});
     }
   });
   return out;
@@ -840,14 +852,26 @@ function sugLoad(){
   return SUG_LOADING;
 }
 function sugFind(q){
-  q=sugNorm(q);if(!q||!SUG_CANDS)return [];
-  var hits=SUG_CANDS.filter(function(c){return c.low.indexOf(q)===0});
-  hits.sort(function(a,b){
-    var a4=a.wc>=4?0:1,b4=b.wc>=4?0:1;if(a4!==b4)return a4-b4;
-    var da=a.low.length-q.length,db=b.low.length-q.length;if(da!==db)return da-db;
-    return a.start-b.start;
-  });
-  return hits.slice(0,10);
+  var qn=sugNorm(q);if(!qn||!SUG_CANDS)return [];
+  var k=qn.split(" ").length;
+  var hits=SUG_CANDS.filter(function(c){return c.low.indexOf(qn)===0});
+  function group(n){var cnt={},txt={};hits.forEach(function(c){var w=c.text.split(" ");if(w.length<n)return;var t=w.slice(0,n).join(" "),l=t.toLowerCase();cnt[l]=(cnt[l]||0)+1;if(!txt[l])txt[l]=t});return Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]||a.length-b.length}).map(function(l){return txt[l]})}
+  var out=[],seen={};
+  function add(t){var l=t.toLowerCase();if(seen[l]||out.length>=10)return;seen[l]=1;out.push({text:t})}
+  // 1) one full word (prefer words with 4+ letters), e.g. "d" -> "dever"
+  var ones=group(k);
+  function lastLen(t){var w=t.split(" ");return w[w.length-1].length}
+  var best=ones.filter(function(t){return lastLen(t)>=4})[0]||ones[0];
+  if(best)add(best);
+  // 2) that word + the next word, then other 2-word matches, e.g. "dever movie"
+  var twos=group(k+1),bl=best?best.toLowerCase()+" ":"";
+  twos.filter(function(t){return t.toLowerCase().indexOf(bl)===0}).forEach(add);
+  twos.forEach(add);
+  // 3) full titles
+  var fulls=hits.slice().sort(function(a,b){return (a.start-b.start)||(a.full.length-b.full.length)});
+  fulls.forEach(function(c){add(c.full)});
+  ones.forEach(add);
+  return out;
 }
 function initSuggest(inputId,onPick){
   var inp=document.getElementById(inputId);if(!inp)return;
