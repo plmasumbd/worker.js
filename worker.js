@@ -811,11 +811,11 @@ function playContent(){
     }else{
       activeQuality="hd";
       qs.value="hd";
-      v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();
+      v.src=streamSrc();
       v.load();
     }
   }else{
-    v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();
+    v.src=streamSrc();
     v.load();
   }
   try{fetch(API_BASE + "/api/ads").then(function(r){return r.json()}).then(function(ad){if(localStorage.getItem("admin_token"))return;if(ad.top)injectAds("watchTopAd",ad.top);if(ad.middle)injectAds("adBox",ad.middle);if(ad.sponsor)injectAds("watchSponsorAd",ad.sponsor);if(ad.footer)injectAds("watchFooterAd",ad.footer);else if(ad.code)injectAds("watchFooterAd",ad.code)})}catch(e){}
@@ -937,6 +937,8 @@ function initSuggest(inputId,onPick){
   });
 }
 
+// Stream source: normally cc.rexo.top stream; if that fails (retry), try the video CDN link directly
+function streamSrc(){var direct=movieData&&(movieData.contentUrl||movieData.videoUrl);if(retryCount%2===1&&direct)return direct;return API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now()}
 // ===== Auto-recover playback after network drops (no manual reload needed) =====
 var RECOVER_BUSY=false,STALL_TIMER=null,LAST_T=-1,HLS_NET_FAILS=0;
 function recoverPlayback(){
