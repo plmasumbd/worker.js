@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════
 const ADMIN_PASSWORD = "FRONTEND_API_DISABLED";
 const API_BASE = "https://cc.rexo.top";
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 30;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
 
@@ -15,7 +15,9 @@ export default {
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-Admin-Password", "Access-Control-Max-Age": "86400" } });
     }
 
-    if (p.startsWith("/api/")) return new Response("API moved to https://cc.rexo.top", { status: 410, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    // Same-site API proxy: visitors' browsers only talk to adultmovie.top (Cloudflare).
+    // Fixes "Error" for users whose network/ISP/in-app browser blocks or can't reach cc.rexo.top directly.
+    if (p.startsWith("/api/")) return proxyApi(request, url);
 
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (p === "/sitemap.xml") return sitemap(env);
@@ -26,6 +28,28 @@ export default {
     return goHomePage(404);
   }
 };
+
+async function proxyApi(request, url) {
+  const target = API_BASE + url.pathname + url.search;
+  const h = new Headers();
+  ["content-type", "x-admin-password", "range", "accept"].forEach(k => { const v = request.headers.get(k); if (v) h.set(k, v); });
+  const ip = request.headers.get("cf-connecting-ip"); if (ip) h.set("X-Forwarded-For", ip);
+  h.set("User-Agent", "adultmovie-proxy/1.0");
+  const init = { method: request.method, headers: h, redirect: "follow" };
+  if (request.method !== "GET" && request.method !== "HEAD") init.body = await request.arrayBuffer();
+  let lastErr = "";
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(target, init);
+      const out = new Headers(r.headers);
+      out.set("Access-Control-Allow-Origin", "*");
+      out.delete("set-cookie");
+      if (!out.get("Cache-Control")) out.set("Cache-Control", "no-store");
+      return new Response(r.body, { status: r.status, headers: out });
+    } catch (e) { lastErr = String(e && e.message || e); }
+  }
+  return new Response(JSON.stringify({ error: "Backend unreachable", detail: lastErr }), { status: 502, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
+}
 
 // Wrong link / missing video -> show a short note and go to the main home page after 1 second
 function goHomePage(status) {
@@ -71,7 +95,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <header><a href="https://adultmovie.top/" class="logo" aria-label="AdultMovie.top Home">AdultMovie.top</a><button type="button" class="search-toggle" id="homeSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleHomeSearch()">⌕</button><form class="search-box search-hidden" onsubmit="event.preventDefault();triggerSearch()"><span class="search-icon" aria-hidden="true">⌕</span><input id="searchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form></header>
 <div class="box"><div id="adTop" style="height:0;margin:0;overflow:hidden"></div><div id="homeTabs" class="htabs"></div><div class="ad" id="adSponsor"></div><div id="pagerTop" class="pager" style="margin:0 0 22px"></div><div id="grid" class="grid"></div><div class="ad" id="adMiddle"></div><div id="pager" class="pager"></div><div class="ad" id="adBot"></div><div class="ad" id="adFooter"></div></div>
 <script>
-var API_BASE="https://cc.rexo.top";var SEED=Math.random().toString(36).substring(2,12),P=1,S=(new URLSearchParams(location.search).get("search")||"").trim(),AD_FRAME_URL="",MIDDLE_AD_CODE="",MIDDLE_AD_SEQ=0;
+var API_BASE="";var DIRECT_API="https://cc.rexo.top";var SEED=Math.random().toString(36).substring(2,12),P=1,S=(new URLSearchParams(location.search).get("search")||"").trim(),AD_FRAME_URL="",MIDDLE_AD_CODE="",MIDDLE_AD_SEQ=0;
 // Empty ?search= in the URL -> straight to the main home page
 if(new URLSearchParams(location.search).has("search")&&!S){location.replace("/")}
 var HOME_REDIRECT_TIMER=null;
@@ -198,8 +222,9 @@ async function load(p){
   if(w)u+="&watched="+encodeURIComponent(w);
   if(S)u+="&search="+encodeURIComponent(S);
   try{
-    var r=await fetch(u);
-    var d=await r.json();
+    var r,d;
+    try{r=await fetch(u);if(!r.ok)throw 0;d=await r.json()}
+    catch(e1){r=await fetch(DIRECT_API+u);d=await r.json()}
     var g=$("grid");
     g.innerHTML="";
     if(!d.items||!d.items.length){if(S){goHomeSoon('No videos found for "'+S+'"');return}g.innerHTML='<div class="empty">No videos</div>';$("pager").innerHTML="";return}
@@ -263,7 +288,7 @@ async function load(p){
     placeRandomMiddleBanner();
     pager(d.page,d.totalPages);
     try{bgScrape(d.items)}catch(e){}
-  }catch(e){if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Error</div>'}
+  }catch(e){if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button></div>'}
 }
 function pager(c,t){["pagerTop","pager"].forEach(function(id){var el=$(id);if(!el)return;el.innerHTML="";if(!t||t<=1)return;
 function btn(txt,pg,dis,act){var b=document.createElement("button");b.textContent=txt;if(dis)b.disabled=true;if(act)b.classList.add("active");if(!dis&&!act)b.onclick=function(){load(pg);window.scrollTo({top:0,behavior:"smooth"})};el.appendChild(b)}
@@ -509,7 +534,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 </div>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 <script>
-var API_BASE="https://cc.rexo.top";
+var API_BASE="";var DIRECT_API="https://cc.rexo.top";
 function $(i){return document.getElementById(i)}
 function toggleWatchSearch(){var f=$("watchSearchInput").closest("form"),b=$("watchSearchToggle"),closed=f.classList.toggle("search-hidden");b.setAttribute("aria-expanded",String(!closed));b.setAttribute("aria-label",closed?"Open search":"Close search");if(!closed)setTimeout(function(){$("watchSearchInput").focus()},220)}
 function searchVideos(){var q=$("watchSearchInput").value.trim();var u=new URL("https://adultmovie.top/");if(q)u.searchParams.set("search",q);location.href=u.pathname+u.search;}
