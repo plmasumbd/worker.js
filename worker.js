@@ -15,8 +15,8 @@ export default {
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-Admin-Password", "Access-Control-Max-Age": "86400" } });
     }
 
-    // Same-site API proxy: visitors' browsers only talk to adultmovie.top (Cloudflare).
-    // Fixes "Error" for users whose network/ISP/in-app browser blocks or can't reach cc.rexo.top directly.
+    // Backup API proxy: browsers call cc.rexo.top directly first; only if that fails do they use
+    // adultmovie.top/api/* (so Cloudflare request usage stays low). Video stream never goes through here.
     if (p.startsWith("/api/")) return proxyApi(request, url);
 
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
@@ -95,7 +95,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <header><a href="https://adultmovie.top/" class="logo" aria-label="AdultMovie.top Home">AdultMovie.top</a><button type="button" class="search-toggle" id="homeSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleHomeSearch()">⌕</button><form class="search-box search-hidden" onsubmit="event.preventDefault();triggerSearch()"><span class="search-icon" aria-hidden="true">⌕</span><input id="searchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form></header>
 <div class="box"><div id="adTop" style="height:0;margin:0;overflow:hidden"></div><div id="homeTabs" class="htabs"></div><div class="ad" id="adSponsor"></div><div id="pagerTop" class="pager" style="margin:0 0 22px"></div><div id="grid" class="grid"></div><div class="ad" id="adMiddle"></div><div id="pager" class="pager"></div><div class="ad" id="adBot"></div><div class="ad" id="adFooter"></div></div>
 <script>
-var API_BASE="";var DIRECT_API="https://cc.rexo.top";var SEED=Math.random().toString(36).substring(2,12),P=1,S=(new URLSearchParams(location.search).get("search")||"").trim(),AD_FRAME_URL="",MIDDLE_AD_CODE="",MIDDLE_AD_SEQ=0;
+var API_BASE="https://cc.rexo.top";var DIRECT_API=API_BASE;(function(){var of=window.fetch.bind(window);window.fetch=function(u,o){if(typeof u==="string"&&u.indexOf(DIRECT_API+"/api/")===0&&u.indexOf("/api/stream")<0){return of(u,o).catch(function(){return of(u.slice(DIRECT_API.length),o)})}return of(u,o)}})();var SEED=Math.random().toString(36).substring(2,12),P=1,S=(new URLSearchParams(location.search).get("search")||"").trim(),AD_FRAME_URL="",MIDDLE_AD_CODE="",MIDDLE_AD_SEQ=0;
 // Empty ?search= in the URL -> straight to the main home page
 if(new URLSearchParams(location.search).has("search")&&!S){location.replace("/")}
 var HOME_REDIRECT_TIMER=null;
@@ -224,7 +224,7 @@ async function load(p){
   try{
     var r,d;
     try{r=await fetch(u);if(!r.ok)throw 0;d=await r.json()}
-    catch(e1){r=await fetch(DIRECT_API+u);d=await r.json()}
+    catch(e1){r=await fetch(u.slice(DIRECT_API.length));d=await r.json()}
     var g=$("grid");
     g.innerHTML="";
     if(!d.items||!d.items.length){if(S){goHomeSoon('No videos found for "'+S+'"');return}g.innerHTML='<div class="empty">No videos</div>';$("pager").innerHTML="";return}
@@ -534,7 +534,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 </div>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 <script>
-var API_BASE="";var DIRECT_API="https://cc.rexo.top";
+var API_BASE="https://cc.rexo.top";var DIRECT_API=API_BASE;(function(){var of=window.fetch.bind(window);window.fetch=function(u,o){if(typeof u==="string"&&u.indexOf(DIRECT_API+"/api/")===0&&u.indexOf("/api/stream")<0){return of(u,o).catch(function(){return of(u.slice(DIRECT_API.length),o)})}return of(u,o)}})();
 function $(i){return document.getElementById(i)}
 function toggleWatchSearch(){var f=$("watchSearchInput").closest("form"),b=$("watchSearchToggle"),closed=f.classList.toggle("search-hidden");b.setAttribute("aria-expanded",String(!closed));b.setAttribute("aria-label",closed?"Open search":"Close search");if(!closed)setTimeout(function(){$("watchSearchInput").focus()},220)}
 function searchVideos(){var q=$("watchSearchInput").value.trim();var u=new URL("https://adultmovie.top/");if(q)u.searchParams.set("search",q);location.href=u.pathname+u.search;}
