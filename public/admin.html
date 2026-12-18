@@ -49,7 +49,7 @@ button.danger{background:#c00}button.small{padding:6px 12px;font-size:12px;margi
 <button id="t3" data-tab="il">⏱️ Interval</button>
 <button id="t4" data-tab="bm">📌 Bookmarklet</button>
 <button id="t5" data-tab="hm">🏠 Home On/Off</button>
-<button id="t6" data-tab="ht">🏷️ Home Tabs</button>
+<button id="t6" data-tab="ht">🏷️ Home Tabs</button><button id="t7" data-tab="pt">🤝 Partners</button>
 </div>
 <div id="tm">
 <div class="card paste-box"><h2 style="color:#00c853;margin-bottom:10px">📋 Paste View Source</h2><p class="hint" style="margin-bottom:10px;color:#aaddff">Video page → Ctrl+U → Ctrl+A → Ctrl+C → paste here</p><textarea id="viewSource" placeholder="Paste View Source here..." style="min-height:150px"></textarea><button class="primary" style="background:#00c853;margin-top:10px" id="parseSourceBtn">🔍 Extract & Fill</button><div id="psm" class="msg" style="margin-top:10px"></div></div>
@@ -67,7 +67,7 @@ button.danger{background:#c00}button.small{padding:6px 12px;font-size:12px;margi
 <button class="primary" id="sb">Add Movie</button><button class="primary hidden" style="background:#333" id="cb" type="button">Cancel</button><div id="am" class="msg"></div></div>
 <div class="card"><h2>All Movies</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="primary" type="button" id="backupMoviesBtn" style="background:#087f5b">⬇️ Backup All Videos</button><button class="primary" type="button" id="restoreMoviesBtn" style="background:#8e44ad">⬆️ Restore Backup</button><input type="file" id="restoreMoviesFile" accept=".json,application/json" style="display:none"><button class="primary" type="button" id="backupSettingsBtn" style="background:#0b7285">⬇️ Backup Site Settings</button><button class="primary" type="button" id="restoreSettingsBtn" style="background:#5f3dc4">⬆️ Restore Site Settings</button><input type="file" id="restoreSettingsFile" accept=".json,application/json" style="display:none"></div><p style="color:#999;font-size:12px;margin-bottom:12px">Backup/Restore শুধু MySQL database-এর ভিডিওর তথ্য নিয়ে কাজ করবে; Ads ও অন্যান্য Settings অপরিবর্তিত থাকবে।</p><div id="list"></div></div>
 </div>
-<div id="tht" class="hidden"><div class="card"><h2>🏷️ Home Tabs</h2><p class="hint" style="color:#aaddff;margin-bottom:14px">Home ও Watch page এ search tab দেখাবে। Label = যা দেখাবে, Search = যে শব্দ দিয়ে খুঁজবে। Database এ save থাকে।</p><div id="tabRows"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="primary" type="button" id="tabAddBtn" style="background:#444">➕ Add Tab</button><button class="primary" type="button" id="tabsSaveBtn">💾 Save Tabs</button></div><div id="tabsMsg" class="msg"></div></div></div>
+<div id="tpt" class="hidden"><div class="card"><h2>🤝 Partners</h2><p class="hint" style="color:#aaddff;margin-bottom:14px">Site er footer ar /partners page e dekhabe. Protiti line e: Name | https://link . Line muche Save korle partner remove hobe. 1 minute er moddhe live.</p><textarea id="partnersText" rows="12" style="width:100%;font-family:monospace"></textarea><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="primary" type="button" id="partnersSaveBtn">💾 Save Partners</button></div><div id="partnersMsg" class="msg"></div></div></div><div id="tht" class="hidden"><div class="card"><h2>🏷️ Home Tabs</h2><p class="hint" style="color:#aaddff;margin-bottom:14px">Home ও Watch page এ search tab দেখাবে। Label = যা দেখাবে, Search = যে শব্দ দিয়ে খুঁজবে। Database এ save থাকে।</p><div id="tabRows"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="primary" type="button" id="tabAddBtn" style="background:#444">➕ Add Tab</button><button class="primary" type="button" id="tabsSaveBtn">💾 Save Tabs</button></div><div id="tabsMsg" class="msg"></div></div></div>
 <div id="tad" class="hidden">
 <div class="card"><h2>📢 Ad Slots</h2>
 <label>Top Ad</label><textarea id="adTopCode" placeholder="Top ad script / HTML"></textarea>
@@ -121,6 +121,7 @@ window.addEventListener("DOMContentLoaded",function(){
  $("homeModeSaveBtn").onclick=saveHomeMode;
  $("tabAddBtn").onclick=function(){TABS.push({label:"",search:""});renderTabRows()};
  $("tabsSaveBtn").onclick=saveTabs;
+ $("partnersSaveBtn").onclick=savePartners;
  $("intervalLinkSaveBtn").onclick=saveIntervalLink;
  $("parseSourceBtn").onclick=parseViewSource;
  document.querySelectorAll("[data-tab]").forEach(function(b){b.onclick=function(){tab(b.getAttribute("data-tab"))}});
@@ -133,18 +134,21 @@ async function doLogin(){var pwd=$("pwd").value;var m=$("lm");try{var r=await fe
 function show(){$("login").classList.add("hidden");$("content").classList.remove("hidden");loadList();loadAds();loadIntervalLink();loadAdFrame();loadHomeMode();loadTabs()}
 var TABS=[];
 function renderTabRows(){var box=$("tabRows");box.innerHTML="";if(!TABS.length){box.textContent="No tabs yet. Add one.";return}TABS.forEach(function(t,i){var row=document.createElement("div");row.style.cssText="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center";var l=document.createElement("input");l.placeholder="Label";l.value=t.label||"";l.style.cssText="flex:1 1 130px;margin:0";l.oninput=function(){TABS[i].label=l.value};var q=document.createElement("input");q.placeholder="Search words";q.value=t.search||"";q.style.cssText="flex:2 1 170px;margin:0";q.oninput=function(){TABS[i].search=q.value};row.appendChild(l);row.appendChild(q);[["↑",-1],["↓",1]].forEach(function(x){var b=document.createElement("button");b.type="button";b.textContent=x[0];b.style.cssText="width:auto;padding:8px 12px;margin:0";b.onclick=function(){var j=i+x[1];if(j<0||j>=TABS.length)return;var tmp=TABS[i];TABS[i]=TABS[j];TABS[j]=tmp;renderTabRows()};row.appendChild(b)});var d=document.createElement("button");d.type="button";d.textContent="🗑";d.style.cssText="width:auto;padding:8px 12px;margin:0;background:#c62828;color:#fff";d.onclick=function(){TABS.splice(i,1);renderTabRows()};row.appendChild(d);box.appendChild(row)})}
+async function loadPartners(){try{var r=await fetch("/site/partners",{cache:"no-store"});var d=await r.json();$("partnersText").value=(d.partners||[]).map(function(x){return x.name+" | "+x.url}).join("\n")}catch(e){$("partnersText").value=""}}
+async function savePartners(){var m=$("partnersMsg");var list=$("partnersText").value.split("\n").map(function(l){var i=l.indexOf("|");if(i<0)return null;return{name:l.slice(0,i).trim(),url:l.slice(i+1).trim()}}).filter(function(x){return x&&x.name&&/^https?:\/\//i.test(x.url)});try{var r=await fetch("/site/partners",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({partners:list})});var d=await r.json();if(r.ok){m.textContent="Saved "+d.partners.length+" partners";m.className="msg ok show";loadPartners()}else{m.textContent="Failed: "+(d.error||r.status);m.className="msg err show"}}catch(e){m.textContent="Failed: "+e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}
 async function loadTabs(){try{var r=await fetch(API_BASE+"/api/tabs");var d=await r.json();TABS=(d.tabs||[]).map(function(t){return{label:t.label||"",search:t.search||""}})}catch(e){TABS=[]}renderTabRows()}
 async function saveTabs(){var m=$("tabsMsg");var clean=TABS.map(function(t){var q=String(t.search||"").trim();return{label:String(t.label||"").trim()||q,search:q}}).filter(function(t){return t.label&&t.search});try{var r=await fetch(API_BASE+"/api/tabs",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({tabs:clean})});var d=await r.json();if(!r.ok)throw new Error(d.error||"Failed");TABS=clean;renderTabRows();m.textContent="✅ Saved "+clean.length+" tabs";m.className="msg ok show"}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}
 function logout(){localStorage.removeItem("admin_token");location.reload()}
 function tab(n){
- ["tm","tad","til","tbm","thm","tht"].forEach(function(x){var e=$(x);if(e)e.classList.add("hidden")});
- ["t1","t2","t3","t4","t5","t6"].forEach(function(x){var e=$(x);if(e)e.classList.remove("active")});
+ ["tm","tad","til","tbm","thm","tht","tpt"].forEach(function(x){var e=$(x);if(e)e.classList.add("hidden")});
+ ["t1","t2","t3","t4","t5","t6","t7"].forEach(function(x){var e=$(x);if(e)e.classList.remove("active")});
  if(n==="m"){$("tm").classList.remove("hidden");$("t1").classList.add("active")}
  if(n==="ad"){$("tad").classList.remove("hidden");$("t2").classList.add("active")}
  if(n==="il"){$("til").classList.remove("hidden");$("t3").classList.add("active")}
  if(n==="bm"){$("tbm").classList.remove("hidden");$("t4").classList.add("active")}
  if(n==="hm"){$("thm").classList.remove("hidden");$("t5").classList.add("active")}
  if(n==="ht"){$("tht").classList.remove("hidden");$("t6").classList.add("active")}
+ if(n==="pt"){$("tpt").classList.remove("hidden");$("t7").classList.add("active");loadPartners()}
 }
 function reset(){$("eid").value="";$("title").value="";$("vurl").value="";$("thumb").value="";$("previewUrl").value="";$("videoIdField").value="";$("embedUrl").value="";$("watchUrl").value="";$("contentUrl").value="";$("hlsUrl").value="";$("ft").textContent="Add / Edit Movie";$("sb").textContent="Add Movie";$("cb").classList.add("hidden");$("previewUrl").dataset.userEdited=""}
 function parseViewSource(){
