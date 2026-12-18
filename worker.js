@@ -21,6 +21,7 @@ export default {
 
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (p === "/sitemap.xml") return sitemap(env);
+    if (p === "/yandex_106836d7b53e76eb.html") return html('<html> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> </head> <body>Verification: 106836d7b53e76eb</body> </html>');
     if (p === "/") return html(homePage());
     if (p === "/admin") return html(adminPage());
     if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
@@ -68,7 +69,7 @@ function homePage() {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AdultMovie - Browse Videos</title>
 <meta name="description" content="Browse videos on AdultMovie. Explore video titles and discover related content.">
 <meta name="robots" content="index,follow,max-image-preview:large">
-<link rel="canonical" href="https://adultmovie.top/">
+<link rel="canonical" href="https://adultmovie.top/"><meta name="yandex-verification" content="106836d7b53e76eb" />
 <meta property="og:type" content="website"><meta property="og:site_name" content="AdultMovie">
 <meta property="og:title" content="AdultMovie - Browse Videos"><meta property="og:description" content="Browse videos and discover related content on AdultMovie."><meta property="og:url" content="https://adultmovie.top/">
 <meta name="twitter:card" content="summary">
