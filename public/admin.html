@@ -1,0 +1,358 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee;min-height:100vh}
+header{background:#1a1a1a;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #ff0040}
+header h1{color:#ff0040;font-size:22px}header a{color:#eee;text-decoration:none;padding:8px 14px;background:#333;border-radius:6px;font-size:14px}
+.wrap{max-width:1000px;margin:30px auto;padding:0 20px}
+.card{background:#1c1c1c;border-radius:12px;padding:24px;margin-bottom:20px}
+.card h2{color:#ff0040;margin-bottom:16px;font-size:18px}
+label{display:block;margin-top:12px;font-size:14px;color:#aaa}
+input,textarea{width:100%;padding:12px;margin-top:6px;background:#111;border:1px solid #333;border-radius:6px;color:#eee;font-size:15px;font-family:inherit}
+textarea{resize:vertical;min-height:100px;font-family:monospace;font-size:13px}
+input:focus,textarea:focus{outline:none;border-color:#ff0040}
+button.primary{background:#ff0040;color:#fff;border:none;padding:12px 24px;border-radius:6px;cursor:pointer;font-weight:600;margin-top:20px;font-size:15px}
+button.danger{background:#c00}button.small{padding:6px 12px;font-size:12px;margin:0}
+.item{display:flex;justify-content:space-between;align-items:center;padding:12px;background:#111;border-radius:6px;margin-bottom:8px;gap:12px;flex-wrap:wrap}
+.item .info{flex:1;min-width:200px;display:flex;gap:12px;align-items:center}
+.item .mini{width:70px;height:44px;border-radius:4px;flex-shrink:0;background:#333 center/cover no-repeat;position:relative;overflow:hidden}
+.item .mini .pv{position:absolute;top:2px;right:2px;background:#9c27b0;color:#fff;font-size:9px;padding:1px 4px;border-radius:3px;font-weight:bold}
+.item h4{font-size:14px;word-break:break-word}.item .stats{font-size:12px;color:#888;margin-top:2px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.msg{padding:10px;border-radius:6px;margin-top:12px;display:none;line-height:1.6}
+.msg.show{display:block}.msg.ok{background:#164d2c;color:#b6ffb6}.msg.err{background:#4d1616;color:#ffb6b6}
+.hidden{display:none}#login{max-width:400px;margin:100px auto}
+.hint{font-size:12px;color:#888;margin-top:4px;line-height:1.6}
+.tabs{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+.tabs button{padding:10px 20px;background:#1c1c1c;color:#eee;border:1px solid #333;border-radius:6px;cursor:pointer;font-size:14px;font-weight:600}
+.tabs button.active{background:#ff0040;border-color:#ff0040}
+.paste-box{background:#1a2a3a;border:1px dashed #00c853;padding:15px;border-radius:8px;margin-bottom:20px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bm-display{background:#2a1a4a;border:2px dashed #9c27b0;padding:20px;border-radius:8px;margin:16px 0;text-align:center}
+.bm-btn{display:inline-block;background:#9c27b0;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px;cursor:grab;user-select:none}
+.step{background:#111;padding:12px;border-radius:6px;margin:8px 0;border-left:3px solid #9c27b0;font-size:14px;line-height:1.6}
+.step b{color:#9c27b0}
+.toast{position:fixed;top:20px;right:20px;background:#00c853;color:#fff;padding:15px 20px;border-radius:8px;z-index:9999;font-weight:bold;box-shadow:0 4px 20px rgba(0,0,0,.5);display:none}
+.toast.err{background:#c00}.toast.show{display:block}
+.preview-box{background:#1a2a1a;border:1px dashed #00c853;padding:12px;border-radius:8px;margin-top:12px}
+.preview-box h4{color:#00c853;font-size:13px;margin-bottom:6px}
+@media(max-width:600px){.row{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Admin Panel</h1><a href="/">Home</a></header>
+<div class="toast" id="toast"></div>
+<div class="wrap">
+<div id="login" class="card"><h2>Login</h2><label>Password</label><input type="password" id="pwd"><button class="primary" id="loginBtn">Login</button><div id="lm" class="msg"></div></div>
+<div id="content" class="hidden">
+<div class="tabs">
+<button id="t1" class="active" data-tab="m">🎬 Movies</button>
+<button id="t2" data-tab="ad">📢 Ad</button>
+<button id="t3" data-tab="il">⏱️ Interval</button>
+<button id="t4" data-tab="bm">📌 Bookmarklet</button>
+<button id="t5" data-tab="hm">🏠 Home On/Off</button>
+<button id="t6" data-tab="ht">🏷️ Home Tabs</button>
+</div>
+<div id="tm">
+<div class="card paste-box"><h2 style="color:#00c853;margin-bottom:10px">📋 Paste View Source</h2><p class="hint" style="margin-bottom:10px;color:#aaddff">Video page → Ctrl+U → Ctrl+A → Ctrl+C → paste here</p><textarea id="viewSource" placeholder="Paste View Source here..." style="min-height:150px"></textarea><button class="primary" style="background:#00c853;margin-top:10px" id="parseSourceBtn">🔍 Extract & Fill</button><div id="psm" class="msg" style="margin-top:10px"></div></div>
+<div class="card paste-box" style="border-color:#ff9800;background:#2a1f10"><h2 style="color:#ff9800;margin-bottom:10px">⚡ Bulk Auto Import (Watch Page URLs)</h2><p class="hint" style="margin-bottom:10px;color:#ffd699">এক লাইনে একটা করে Watch page URL দাও। বাটনে চাপলে প্রতিটা URL-এর View Source নিজে নিয়ে Title, Embed, HD, HLS, Thumbnail, Preview বের করে অটো Add করবে। আগে থেকে থাকা ভিডিও Skip হবে।</p><textarea id="bulkUrls" placeholder="https://example.com/video1/...&#10;https://example.com/video2/..." style="min-height:130px"></textarea><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary" style="background:#ff9800;margin-top:10px" id="bulkImportBtn" type="button">🚀 Auto Extract & Add All</button><button class="primary hidden" style="background:#555;margin-top:10px" id="bulkStopBtn" type="button">⏹ Stop</button></div><div id="bulkLog" class="hint" style="margin-top:10px;max-height:260px;overflow:auto;background:#111;border-radius:6px;padding:0"></div></div>
+<div class="card"><h2 id="ft">Add / Edit Movie</h2><input type="hidden" id="eid"><input type="hidden" id="videoIdField">
+<label>Title</label><input type="text" id="title">
+<label>Embed URL</label><input type="text" id="embedUrl">
+<label>Watch Page URL (optional — Embed দিয়ে scrape না হলে এটা দিয়ে হবে)</label><input type="text" id="watchUrl" placeholder="https://www.sample.com/video-xxxx/title">
+<label>HD Video URL</label><input type="text" id="contentUrl">
+<label>HLS.m3u8 URL (Ultra HD)</label><input type="text" id="hlsUrl" placeholder="Auto collect during Scrape">
+<label>Thumbnail URL</label><input type="text" id="thumb" oninput="autoFillPreview()">
+<label>Preview Video URL (৫ সেকেন্ড প্রিভিউ)</label><input type="text" id="previewUrl" placeholder="খালি রাখলে থাম্বনেইল থেকে অটো হবে">
+<div class="preview-box"><h4>💡 Preview Auto-Detect</h4><p class="hint" style="color:#aaddff;margin:0">থাম্বনেইল লিংক <code>xn_1_t.jpg</code> হলে → <code>preview.mp4</code> অটো সেট হবে। হাতে override করতে উপরের ফিল্ডে লিখুন।</p></div>
+<label>Video URL / Embed</label><textarea id="vurl"></textarea>
+<button class="primary" id="sb">Add Movie</button><button class="primary hidden" style="background:#333" id="cb" type="button">Cancel</button><div id="am" class="msg"></div></div>
+<div class="card"><h2>All Movies</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="primary" type="button" id="backupMoviesBtn" style="background:#087f5b">⬇️ Backup All Videos</button><button class="primary" type="button" id="restoreMoviesBtn" style="background:#8e44ad">⬆️ Restore Backup</button><input type="file" id="restoreMoviesFile" accept=".json,application/json" style="display:none"><button class="primary" type="button" id="backupSettingsBtn" style="background:#0b7285">⬇️ Backup Site Settings</button><button class="primary" type="button" id="restoreSettingsBtn" style="background:#5f3dc4">⬆️ Restore Site Settings</button><input type="file" id="restoreSettingsFile" accept=".json,application/json" style="display:none"></div><p style="color:#999;font-size:12px;margin-bottom:12px">Backup/Restore শুধু MySQL database-এর ভিডিওর তথ্য নিয়ে কাজ করবে; Ads ও অন্যান্য Settings অপরিবর্তিত থাকবে।</p><div id="list"></div></div>
+</div>
+<div id="tht" class="hidden"><div class="card"><h2>🏷️ Home Tabs</h2><p class="hint" style="color:#aaddff;margin-bottom:14px">Home ও Watch page এ search tab দেখাবে। Label = যা দেখাবে, Search = যে শব্দ দিয়ে খুঁজবে। Database এ save থাকে।</p><div id="tabRows"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="primary" type="button" id="tabAddBtn" style="background:#444">➕ Add Tab</button><button class="primary" type="button" id="tabsSaveBtn">💾 Save Tabs</button></div><div id="tabsMsg" class="msg"></div></div></div>
+<div id="tad" class="hidden">
+<div class="card"><h2>📢 Ad Slots</h2>
+<label>Top Ad</label><textarea id="adTopCode" placeholder="Top ad script / HTML"></textarea>
+<label>Middle Ad</label><textarea id="adMiddleCode" placeholder="Middle ad script / HTML"></textarea>
+<label>Footer Ad</label><textarea id="adFooterCode" placeholder="Footer ad script / HTML"></textarea>
+<label>Sponsor Ad</label><textarea id="adSponsorCode" placeholder="Sponsor ad script / HTML"></textarea>
+<button class="primary" id="adsSaveBtn">Save Ads</button><div id="adm" class="msg"></div></div>
+<div class="card"><h2>🖼️ Ad Frame URL</h2><p class="hint" style="color:#aaddff">Home page এ video card সাইজ sponsored card হিসেবে, Watch page এ নিচে 1600px iframe হিসেবে দেখাবে। Admin panel এ লোড হবে না।</p><label>Iframe URL</label><input type="text" id="adFrameUrl" placeholder="https://my-redirector.plmasumbd.workers.dev/"><button class="primary" id="adFrameSaveBtn">Save</button><div id="afm" class="msg"></div></div>
+</div>
+<div id="til" class="hidden"><div class="card">
+<h2>⏱️ Interval Link</h2><p class="hint" style="color:#aaddff;margin-bottom:16px">Watch page-এ নির্দিষ্ট সময় পর link open</p>
+<label>URL</label><input type="text" id="intervalLinkInput" placeholder="https://example.com">
+<div class="row"><div><label>First Delay (sec)</label><input type="number" id="intervalFirstDelayInput" value="15" min="0"></div>
+<div><label>Interval (sec)</label><input type="number" id="intervalSecondsInput" value="60" min="5"></div></div>
+<button class="primary" id="intervalLinkSaveBtn">Save</button>
+<div id="ilm" class="msg"></div>
+</div></div>
+<div id="thm" class="hidden"><div class="card"><h2>🏠 Home Content Switch</h2><p class="hint" style="color:#aaddff">Home page-এর ভিডিও/কন্টেন্ট লুক করে বড় COMING SOON দেখাবে। Ads থাকবে; Watch page ও ভিডিও লিংক অপরিবর্তিত থাকবে।</p><label style="display:flex;align-items:center;gap:12px;color:#eee"><input type="checkbox" id="homeHiddenToggle" style="width:auto"> Hide Home Content (Coming Soon)</label><button class="primary" id="homeModeSaveBtn">Save</button><div id="hmm" class="msg"></div></div></div>
+<div id="tbm" class="hidden"><div class="card">
+<h2>📌 Bookmarklet — IP Block Bypass</h2>
+<p class="hint" style="color:#aaddff;margin-bottom:16px">Server থেকে embed site block হলে এই bookmarklet browser থেকে URL বের করে।</p>
+<div class="step"><b>ধাপ ১:</b> নিচের বাটন <b>drag</b> করে bookmarks bar এ ফেলুন</div>
+<div class="bm-display"><a id="bmDrag" href="#" class="bm-btn">🎬 Scrape Video URL</a><div class="hint" style="margin-top:8px">উপরে টেনে bookmarks bar এ ফেলুন</div></div>
+<div class="step"><b>ধাপ ২:</b> যেকোনো embed page খুলুন</div>
+<div class="step"><b>ধাপ ৩:</b> Bookmarks bar থেকে <b>🎬 Scrape Video URL</b> এ ক্লিক করুন</div>
+<div class="step"><b>ধাপ ৪:</b> Video URL popup এ আসবে → Ctrl+C</div>
+<div class="step"><b>ধাপ ৫:</b> Admin → Edit → Content URL paste → Update</div>
+</div></div>
+<button class="primary danger" id="logoutBtn">Logout</button>
+</div></div>
+<script>
+var API_BASE="https://cc.rexo.top";
+var token=localStorage.getItem("admin_token")||"";
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
+function fmt(n){n=parseInt(n)||0;if(n>=1e6)return(n/1e6).toFixed(1)+"M";if(n>=1e3)return(n/1e3).toFixed(1)+"K";return n}
+function toast(msg,type){var t=$("toast");t.textContent=msg;t.className="toast show"+(type==="err"?" err":"");setTimeout(function(){t.classList.remove("show")},2500)}
+function derivePreview(thumb){if(!thumb)return "";var m=thumb.match(/^(.*\/)[^\/]+\.(?:jpg|jpeg|png|webp)$/i);return m?m[1]+"preview.mp4":""}
+function autoFillPreview(){var thumb=$("thumb").value.trim();var pv=$("previewUrl");if(!thumb){return}var auto=derivePreview(thumb);if(auto&&!pv.dataset.userEdited){pv.value=auto}}
+function setupBookmarklet(){
+  var bkm="javascript:(function(){try{var h=document.documentElement.innerHTML;var ps=[/setVideoUrlHigh\\s*\\(\\s*[\x27\"]([^\x27\"]+)/i,/setVideoUrlLow\\s*\\(\\s*[\x27\"]([^\x27\"]+)/i,/setVideoUrl\\s*\\(\\s*[\x27\"]([^\x27\"]+)/i,/\"contentUrl\"\\s*:\\s*\"([^\"]+)\"/i,/(https?:\\/\\/[^\"\\s<>]+\\.mp4[^\"\\s<>]*)/i,/(https?:\\/\\/[^\"\\s<>]+\\.m3u8[^\"\\s<>]*)/i];var u=null;for(var i=0;i<ps.length;i++){var m=h.match(ps[i]);if(m&&m[1]){u=m[1].replace(/\\\\\\//g,\"/\").replace(/&amp;/g,\"&\").replace(/\\\\/g,\"\");break}}if(u){var w=window.open(\"\",\"_blank\",\"width=700,height=250\");w.document.write(\"<html><body style=\\\"background:#1c1c1c;color:#fff;font-family:monospace;padding:20px\\\"><h3 style=\\\"color:#00c853\\\">✅ Video URL Found</h3><textarea style=\\\"width:100%;height:120px;background:#000;color:#0f0;border:1px solid #333;padding:10px\\\" onclick=\\\"this.select()\\\">\"+u+\"</textarea><p style=\\\"color:#aaa;margin-top:10px\\\">Click box + Ctrl+C</p></body></html>\");w.document.close()}else{alert(\"❌ No video URL found\")}}catch(e){alert(\"Error: \"+e.message)}})();";
+  var bm=$("bmDrag");if(bm)bm.href=bkm;
+}
+window.addEventListener("DOMContentLoaded",function(){
+ $("loginBtn").onclick=doLogin;
+ $("sb").onclick=saveMovie;
+ $("cb").onclick=reset;
+ $("logoutBtn").onclick=logout;
+ $("adsSaveBtn").onclick=saveAds;
+ $("adFrameSaveBtn").onclick=saveAdFrame;
+ $("homeModeSaveBtn").onclick=saveHomeMode;
+ $("tabAddBtn").onclick=function(){TABS.push({label:"",search:""});renderTabRows()};
+ $("tabsSaveBtn").onclick=saveTabs;
+ $("intervalLinkSaveBtn").onclick=saveIntervalLink;
+ $("parseSourceBtn").onclick=parseViewSource;
+ document.querySelectorAll("[data-tab]").forEach(function(b){b.onclick=function(){tab(b.getAttribute("data-tab"))}});
+ var pvEl=$("previewUrl");if(pvEl){pvEl.addEventListener("input",function(){pvEl.dataset.userEdited="1"})}
+ setupBookmarklet();
+ if(token)verify().then(function(ok){if(ok)show()});
+});
+async function verify(){try{var r=await fetch(API_BASE + "/api/check-auth",{headers:{"X-Admin-Password":token}});return r.ok}catch(e){return false}}
+async function doLogin(){var pwd=$("pwd").value;var m=$("lm");try{var r=await fetch(API_BASE + "/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pwd})});var d=await r.json();if(r.ok){token=d.token;localStorage.setItem("admin_token",token);show()}else{m.textContent=d.error||"Failed";m.className="msg err show"}}catch(e){m.textContent="Error: "+e.message;m.className="msg err show"}}
+function show(){$("login").classList.add("hidden");$("content").classList.remove("hidden");loadList();loadAds();loadIntervalLink();loadAdFrame();loadHomeMode();loadTabs()}
+var TABS=[];
+function renderTabRows(){var box=$("tabRows");box.innerHTML="";if(!TABS.length){box.textContent="No tabs yet. Add one.";return}TABS.forEach(function(t,i){var row=document.createElement("div");row.style.cssText="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center";var l=document.createElement("input");l.placeholder="Label";l.value=t.label||"";l.style.cssText="flex:1 1 130px;margin:0";l.oninput=function(){TABS[i].label=l.value};var q=document.createElement("input");q.placeholder="Search words";q.value=t.search||"";q.style.cssText="flex:2 1 170px;margin:0";q.oninput=function(){TABS[i].search=q.value};row.appendChild(l);row.appendChild(q);[["↑",-1],["↓",1]].forEach(function(x){var b=document.createElement("button");b.type="button";b.textContent=x[0];b.style.cssText="width:auto;padding:8px 12px;margin:0";b.onclick=function(){var j=i+x[1];if(j<0||j>=TABS.length)return;var tmp=TABS[i];TABS[i]=TABS[j];TABS[j]=tmp;renderTabRows()};row.appendChild(b)});var d=document.createElement("button");d.type="button";d.textContent="🗑";d.style.cssText="width:auto;padding:8px 12px;margin:0;background:#c62828;color:#fff";d.onclick=function(){TABS.splice(i,1);renderTabRows()};row.appendChild(d);box.appendChild(row)})}
+async function loadTabs(){try{var r=await fetch(API_BASE+"/api/tabs");var d=await r.json();TABS=(d.tabs||[]).map(function(t){return{label:t.label||"",search:t.search||""}})}catch(e){TABS=[]}renderTabRows()}
+async function saveTabs(){var m=$("tabsMsg");var clean=TABS.map(function(t){var q=String(t.search||"").trim();return{label:String(t.label||"").trim()||q,search:q}}).filter(function(t){return t.label&&t.search});try{var r=await fetch(API_BASE+"/api/tabs",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({tabs:clean})});var d=await r.json();if(!r.ok)throw new Error(d.error||"Failed");TABS=clean;renderTabRows();m.textContent="✅ Saved "+clean.length+" tabs";m.className="msg ok show"}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}
+function logout(){localStorage.removeItem("admin_token");location.reload()}
+function tab(n){
+ ["tm","tad","til","tbm","thm","tht"].forEach(function(x){var e=$(x);if(e)e.classList.add("hidden")});
+ ["t1","t2","t3","t4","t5","t6"].forEach(function(x){var e=$(x);if(e)e.classList.remove("active")});
+ if(n==="m"){$("tm").classList.remove("hidden");$("t1").classList.add("active")}
+ if(n==="ad"){$("tad").classList.remove("hidden");$("t2").classList.add("active")}
+ if(n==="il"){$("til").classList.remove("hidden");$("t3").classList.add("active")}
+ if(n==="bm"){$("tbm").classList.remove("hidden");$("t4").classList.add("active")}
+ if(n==="hm"){$("thm").classList.remove("hidden");$("t5").classList.add("active")}
+ if(n==="ht"){$("tht").classList.remove("hidden");$("t6").classList.add("active")}
+}
+function reset(){$("eid").value="";$("title").value="";$("vurl").value="";$("thumb").value="";$("previewUrl").value="";$("videoIdField").value="";$("embedUrl").value="";$("watchUrl").value="";$("contentUrl").value="";$("hlsUrl").value="";$("ft").textContent="Add / Edit Movie";$("sb").textContent="Add Movie";$("cb").classList.add("hidden");$("previewUrl").dataset.userEdited=""}
+function parseViewSource(){
+  var text=$("viewSource").value||"";var m=$("psm");
+  if(!text||!text.trim()){m.textContent="Paste source first";m.className="msg err show";return}
+  var found=[];var title="";
+  function decodeTitleEntities(value){var out=String(value||"");for(var n=0;n<5;n++){var box=document.createElement("textarea");box.innerHTML=out;var next=box.value;if(next===out)break;out=next}return out.replace(/[\r\n\t]+/g," ").replace(/\s+/g," ").trim()}
+  try{var titleDoc=new DOMParser().parseFromString(text,"text/html");var metaTitle=titleDoc.querySelector("meta[property=\"og:title\"],meta[name=\"twitter:title\"]");if(metaTitle)title=metaTitle.getAttribute("content")||"";if(!title){var jsonNodes=titleDoc.querySelectorAll("script[type=\"application/ld+json\"]");for(var ji=0;ji<jsonNodes.length&&!title;ji++){try{var jd=JSON.parse(jsonNodes[ji].textContent);var stack=Array.isArray(jd)?jd:[jd];while(stack.length&&!title){var obj=stack.shift();if(!obj||typeof obj!=="object")continue;if(obj.name&&typeof obj.name==="string")title=obj.name;if(obj["@graph"])stack=stack.concat(obj["@graph"]);if(obj.itemListElement)stack=stack.concat(obj.itemListElement)}}catch(e){}}}if(!title)title=(titleDoc.querySelector("title")||{}).textContent||""}catch(e){}
+  if(!title){var tm=text.match(/<meta[^>]*(?:property|name)=[\'\"](?:og:title|twitter:title)[\'\"][^>]*content=[\'\"]([\s\S]*?)[\'\"]/i)||text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);if(tm)title=tm[1]}
+  title=decodeTitleEntities(title);if(title)found.push("Title");
+  var embedUrl="";try{var embedDoc=new DOMParser().parseFromString(text,"text/html");var copyInput=embedDoc.getElementById("copy-video-embed");if(copyInput){var iframeHtml=copyInput.getAttribute("value")||copyInput.value||"";var iframeDoc=new DOMParser().parseFromString(iframeHtml,"text/html");var embeddedFrame=iframeDoc.querySelector("iframe");if(embeddedFrame)embedUrl=embeddedFrame.getAttribute("src")||""}}catch(e){}if(!embedUrl){var iframes=text.match(/<iframe[\s\S]*?>/gi)||[];for(var i=0;i<iframes.length;i++){var sm=iframes[i].match(/src\s*=\s*["\']([^"\']+)["\']/i);if(sm&&/embedframe|embed\/|player\//i.test(sm[1])){embedUrl=sm[1].replace(/&amp;/g,"&");break}}}if(!embedUrl){var iv=text.match(/id=["\']copy-video-embed["\'][^>]*value=["\']([^"\']+)["\']/i);if(iv){var decoded=decodeTitleEntities(iv[1]);var im=decoded.match(/src\s*=\s*["\']([^"\']+)["\']/i);if(im)embedUrl=im[1].replace(/&amp;/g,"&")}}if(embedUrl)found.push("Embed URL");
+  var watchUrl="";try{var wDoc=new DOMParser().parseFromString(text,"text/html");var alt=wDoc.querySelector("link[rel=alternate][hreflang=x-default]");if(alt)watchUrl=(alt.getAttribute("href")||"").trim();if(!watchUrl){var can=wDoc.querySelector("link[rel=canonical]");if(can)watchUrl=(can.getAttribute("href")||"").trim()}}catch(e){}if(!watchUrl){var wm=text.match(/<link[^>]*hreflang=["\x27]x-default["\x27][^>]*>/i);if(wm){var wh=wm[0].match(/href=["\x27]([^"\x27]+)["\x27]/i);if(wh)watchUrl=wh[1]}}watchUrl=watchUrl.replace(/&amp;/g,"&");if(watchUrl){$("watchUrl").value=watchUrl;found.push("Watch URL")}
+  var extracted=extractUrlsFromHtml(text);
+  var contentUrl=extracted.hd||"";
+  if(extracted.hd){$("contentUrl").value=extracted.hd;found.push("HD Video URL")}
+  if(extracted.hls){$("hlsUrl").value=extracted.hls;found.push("HLS.m3u8 URL")}
+  var thumb="";
+  var thm=text.match(/"thumbnailUrl"\s*:\s*\[\s*"([^"]+)"/i)||text.match(/"thumbnailUrl"\s*:\s*"([^"]+)"/i);
+  if(thm){thumb=thm[1].replace(/&amp;/g,"&");found.push("Thumbnail")}
+  if(title)$("title").value=title;
+  if(embedUrl)$("embedUrl").value=embedUrl;
+  if(contentUrl)$("contentUrl").value=contentUrl;
+  if(thumb){$("thumb").value=thumb;var autoPv=derivePreview(thumb);if(autoPv){$("previewUrl").value=autoPv;found.push("Preview (auto)")}}
+  if(contentUrl)$("vurl").value=contentUrl;else if(embedUrl)$("vurl").value=embedUrl;
+  if(embedUrl){var vm=embedUrl.match(/\/([a-zA-Z0-9\-]+)\/?$/);if(vm)$("videoIdField").value=vm[1]}
+  if(found.length){m.innerHTML="✅ Found: <b>"+found.join(", ")+"</b>";m.className="msg ok show";m.style.color="#b6ffb6"}
+  else{m.innerHTML="❌ Nothing found";m.className="msg err show";m.style.color="#ffb6b6"}
+}
+async function saveMovie(){
+  var eid=$("eid").value;var title=$("title").value.trim();var embedUrl=$("embedUrl").value.trim();var watchUrl=$("watchUrl").value.trim();
+  var contentUrl=$("contentUrl").value.trim();var hlsUrl=$("hlsUrl").value.trim();var thumb=$("thumb").value.trim();
+  var previewUrl=$("previewUrl").value.trim();
+  var vurl=$("vurl").value.trim();var vid=$("videoIdField").value.trim();var m=$("am");
+  if(!title||(!vurl&&!contentUrl&&!embedUrl&&!watchUrl)){m.textContent="Title ও URL দরকার";m.className="msg err show";return}
+  var u=eid?API_BASE+"/api/movies/update":API_BASE+"/api/movies";
+  var body={title:title,embedUrl:embedUrl,watchUrl:watchUrl,contentUrl:contentUrl,hlsUrl:hlsUrl,thumbnail:thumb,previewUrl:previewUrl,videoUrl:vurl};
+  if(eid)body.id=eid;if(!eid&&vid)body.videoId=vid;
+  try{var r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});
+    var d=await r.json();
+    if(r.ok){m.textContent=eid?"Updated":"Added";m.className="msg ok show";reset();loadList();setTimeout(function(){m.classList.remove("show")},2500)}
+    else{m.textContent=d.error||"Failed";m.className="msg err show"}
+  }catch(e){m.textContent="Error: "+e.message;m.className="msg err show"}
+}
+async function refreshAllBtn(){if(!confirm("Server-side refresh?"))return;try{var r=await fetch(API_BASE + "/api/refresh-all",{method:"POST",headers:{"X-Admin-Password":token}});var d=await r.json();if(r.ok){alert("OK: "+d.ok+"  Fail: "+d.fail)}else{alert(d.error)}}catch(e){alert(e.message)}loadList()}
+async function backupAllMovies(){try{var r=await fetch(API_BASE + "/api/backup/movies",{headers:{"X-Admin-Password":token},cache:"no-store"});if(!r.ok){var t=await r.text();throw new Error("Backup failed (HTTP "+r.status+"): "+t.slice(0,180))}var blob=await r.blob();var a=document.createElement("a");var u=URL.createObjectURL(blob);a.href=u;a.download="movies-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);toast("✅ Backup downloaded")}catch(e){alert(e.message)}}
+async function restoreMoviesFromFile(file){if(!file)return;try{var text=await file.text();var data=JSON.parse(text);var movies=Array.isArray(data)?data:data&&data.movies;if(!Array.isArray(movies))throw new Error("এই ফাইলে movies list পাওয়া যায়নি");if(!movies.length&&!confirm("Backup-এ 0টি ভিডিও আছে। এতে বর্তমান ভিডিও লিস্ট খালি হয়ে যাবে। Continue?"))return;if(!confirm("এই Backup থেকে "+movies.length+"টি ভিডিও Restore হবে। বর্তমান MySQL database-এর movie list সম্পূর্ণ Replace হবে। আগে Backup নিয়েছ তো? Continue?"))return;var r=await fetch(API_BASE + "/api/restore/movies",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||("Restore failed: HTTP "+r.status));alert("✅ Restore complete: "+d.restored+" videos");loadList()}catch(e){alert("Restore failed: "+e.message)}finally{$("restoreMoviesFile").value=""}}
+async function backupSiteSettings(){try{var h={"X-Admin-Password":token};var rs=await Promise.all([fetch(API_BASE+"/api/ads",{headers:h}),fetch(API_BASE+"/api/home-mode",{headers:h}),fetch(API_BASE+"/api/interval-link",{headers:h}),fetch(API_BASE+"/api/ad-frame",{headers:h}),fetch(API_BASE+"/api/tabs",{headers:h})]);for(var i=0;i<rs.length;i++){if(!rs[i].ok)throw new Error("Settings API failed (HTTP "+rs[i].status+")")}var a=await rs[0].json(),m=await rs[1].json(),iv=await rs[2].json(),fr=await rs[3].json(),tb=await rs[4].json();var data={format:"adultmovie-settings-backup",version:1,createdAt:new Date().toISOString(),settings:{ads_config:JSON.stringify({top:a.top||"",middle:a.middle||"",footer:a.footer||"",sponsor:a.sponsor||""}),ads_code:a.code||"",home_hidden:m.hidden?"1":"0",interval_link:iv.url||"",interval_seconds:String(iv.seconds||60),interval_first_delay:String(iv.firstDelay||15),ad_frame_url:fr.url||"",home_tabs:JSON.stringify(tb.tabs||[])}};var blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});var link=document.createElement("a"),u=URL.createObjectURL(blob);link.href=u;link.download="adultmovie-settings-backup.json";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(u);toast("✅ Settings backup downloaded")}catch(e){alert("Settings backup failed: "+e.message)}}
+async function restoreSiteSettingsFromFile(file){if(!file)return;try{var data=JSON.parse(await file.text());if(!confirm("এই ফাইল থেকে Ads ও Site Settings Restore হবে। Continue?"))return;var r=await fetch(API_BASE+"/api/restore/settings",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(data)});var d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||"Settings restore failed");alert("✅ Settings restored: "+d.restored);loadAds();loadIntervalLink();loadAdFrame();loadHomeMode();loadTabs()}catch(e){alert("Settings restore failed: "+e.message)}finally{$("restoreSettingsFile").value=""}}
+document.addEventListener("DOMContentLoaded",function(){var b=$("backupMoviesBtn"),r=$("restoreMoviesBtn"),f=$("restoreMoviesFile"),sb=$("backupSettingsBtn"),sr=$("restoreSettingsBtn"),sf=$("restoreSettingsFile");if(b)b.onclick=backupAllMovies;if(r&&f)r.onclick=function(){f.click()};if(f)f.onchange=function(){restoreMoviesFromFile(f.files&&f.files[0])};if(sb)sb.onclick=backupSiteSettings;if(sr&&sf)sr.onclick=function(){sf.click()};if(sf)sf.onchange=function(){restoreSiteSettingsFromFile(sf.files&&sf.files[0])}});
+async function loadList(){
+  var pg=1,all=[];while(true){var r=await fetch(API_BASE + "/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}
+  var el=$("list");
+  if(!all.length){el.innerHTML='<p style="color:#666">No movies</p>';return}
+  el.innerHTML="";
+  var hdr=document.createElement("div");
+  hdr.style.cssText="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center";
+  hdr.innerHTML='<div style="font-size:14px;color:#888;flex:1">Total: '+all.length+'</div>';
+  var bmBtn=document.createElement("button");bmBtn.className="primary small";bmBtn.style.cssText="background:#9c27b0;margin:0";bmBtn.textContent="📌 Bookmarklet";bmBtn.onclick=function(){tab("bm")};
+  var autoBtn=document.createElement("button");autoBtn.className="primary small";autoBtn.style.cssText="background:#00c853;margin:0";autoBtn.textContent="🚀 Auto Scrape ALL";autoBtn.onclick=function(){autoScrapeAll(all)};
+  var refAll=document.createElement("button");refAll.className="primary small";refAll.style.cssText="background:#ff9800;margin:0";refAll.textContent="🔄 Server Refresh";refAll.onclick=refreshAllBtn;
+  hdr.appendChild(bmBtn);hdr.appendChild(autoBtn);hdr.appendChild(refAll);el.appendChild(hdr);
+  all.forEach(function(mv){
+    var s=mv.thumbnail?"background-image:url('"+mv.thumbnail+"')":"";
+    var expired=mv.urlExpiry&&Date.now()>mv.urlExpiry-60000;
+    var hasC=mv.contentUrl?(expired?"🟡":"✅"):"⚠️";
+    var noEmbed=(!mv.embedUrl&&!mv.watchUrl)?" ❌URL":(!mv.embedUrl?" 🔗Watch":"");
+    var pvBadge=mv.previewUrl?'<div class="pv">PV</div>':"";
+    var row=document.createElement("div");row.className="item";
+    var info=document.createElement("div");info.className="info";
+    info.innerHTML='<div class="mini" style="'+s+'">'+pvBadge+'</div><div><h4>'+esc(mv.title)+' '+hasC+noEmbed+'</h4><div class="stats">👁 '+fmt(mv.views||0)+'</div></div>';
+    var acts=document.createElement("div");acts.className="acts";
+    var sb=document.createElement("button");sb.className="primary small";sb.style.cssText="background:#00c853;margin:0";sb.textContent="🚀 Scrape";sb.onclick=function(){autoScrapeOne(mv,sb)};
+    var cb=document.createElement("button");cb.className="primary small";cb.style.cssText="background:#9c27b0;margin:0";cb.textContent="📌 Open";cb.onclick=function(){openEmbed(mv)};
+    var eb=document.createElement("button");eb.className="primary small";eb.style.cssText="margin:0";eb.textContent="Edit";eb.onclick=function(){editMovie(mv.id)};
+    var db=document.createElement("button");db.className="primary small danger";db.style.cssText="margin:0";db.textContent="Del";db.onclick=function(){delMovie(mv.id)};
+    acts.appendChild(sb);acts.appendChild(cb);acts.appendChild(eb);acts.appendChild(db);
+    row.appendChild(info);row.appendChild(acts);el.appendChild(row);
+  });
+}
+function openEmbed(mv){
+  var ou=mv.embedUrl||mv.watchUrl;if(!ou){toast("❌ No Embed/Watch URL","err");return}
+  navigator.clipboard.writeText(ou).then(function(){toast("✅ Copied!")}).catch(function(){prompt("Copy:",ou)});
+  setTimeout(function(){window.open(ou,"_blank")},500);
+}
+async function scrapeWithFallback(mv){var srcs=[mv.embedUrl,mv.watchUrl].filter(function(x){return !!x});for(var i=0;i<srcs.length;i++){try{var h=await fetchHtmlBrowser(srcs[i]);if(!h)continue;var x=extractUrlsFromHtml(h);if(x.hd||x.hls)return {html:h,vu:x,src:i===0&&mv.embedUrl?"embed":"watch"}}catch(e){}}return null}
+async function autoScrapeOne(mv,btn){
+  if(!mv.embedUrl&&!mv.watchUrl){toast("❌ No Embed/Watch URL","err");return}
+  var old=btn.textContent;btn.disabled=true;btn.textContent="⏳";
+  try{
+    var got=await scrapeWithFallback(mv);
+    var html=got?got.html:"";var vu=got?got.vu:{hd:"",hls:""};
+    if(!vu.hd&&!vu.hls){btn.textContent="❌";toast("URL not found","err");setTimeout(function(){btn.textContent=old;btn.disabled=false},2000);return}
+    var r=await fetch(API_BASE + "/api/refresh-movie",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({id:mv.id,html:html})});
+    var d=await r.json();
+    if(d.success){btn.textContent="✓";btn.style.background="#4caf50";toast(got.src==="watch"?"✅ Saved (Watch URL)":"✅ Saved!")}
+    else{btn.textContent="❌";toast(d.error||"Failed","err")}
+  }catch(e){btn.textContent="❌";toast(e.message,"err")}
+  setTimeout(function(){btn.textContent=old;btn.disabled=false;btn.style.background="#00c853"},3000);
+}
+async function autoScrapeAll(movies){
+  var expired=movies.filter(function(m){if(!m.embedUrl&&!m.watchUrl)return false;if(!m.contentUrl||!m.hlsUrl)return true;if(m.urlExpiry&&Date.now()>m.urlExpiry-300000)return true;return false});
+  if(!expired.length){alert("কোনো expired নেই!");return}
+  if(!confirm(expired.length+" টি scrape করবে?"))return;
+  showProgressModal(expired.length);
+  var success=0,failed=0,updates=[];
+  for(var i=0;i<expired.length;i++){
+    var mv=expired[i];updateProgress(i+1,expired.length,mv.title);
+    try{
+      var got=await scrapeWithFallback(mv);
+      if(got){updates.push({id:mv.id,html:got.html});success++}else{failed++}
+    }catch(e){failed++}
+    await sleep(800);
+  }
+  updateProgress(expired.length,expired.length,"Saving...");
+  if(updates.length>0){try{await fetch(API_BASE + "/api/bulk-update-links",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({updates:updates})})}catch(e){}}
+  hideProgressModal();
+  alert("✅ "+success+"  ❌ "+failed);
+  loadList();
+}
+async function fetchHtmlBrowser(url){
+  try{var h=await fetchViaIframe(url,5000);if(h&&h.length>200&&(h.indexOf("setVideoUrl")>-1||h.indexOf("setVideoHLS")>-1||h.indexOf(".mp4")>-1||h.indexOf(".m3u8")>-1))return h}catch(e){}
+  var proxies=["https://api.allorigins.win/raw?url=","https://corsproxy.io/?url=","https://r.jina.ai/"];
+  for(var i=0;i<proxies.length;i++){
+    try{var r=await fetch(proxies[i]+encodeURIComponent(url),{headers:i===2?{"Accept":"text/plain","X-Return-Format":"html"}:{}});if(r.ok){var t=await r.text();if(t&&t.length>200)return t}}catch(e){}
+  }
+  throw new Error("All methods failed");
+}
+function fetchViaIframe(url,timeout){
+  return new Promise(function(resolve,reject){
+    var ifr=document.createElement("iframe");
+    ifr.style.cssText="position:fixed;top:0;right:0;width:400px;height:300px;opacity:0.01;pointer-events:none;z-index:-1";
+    ifr.src=url;var done=false;
+    var timer=setTimeout(function(){if(done)return;done=true;reject(new Error("timeout"))},timeout);
+    ifr.onload=function(){
+      if(done)return;
+      setTimeout(function(){try{var doc=ifr.contentDocument||ifr.contentWindow.document;if(!doc)throw new Error("no doc");var html=doc.documentElement.outerHTML;if(!html||html.length<100)throw new Error("empty");done=true;clearTimeout(timer);resolve(html)}catch(e){done=true;clearTimeout(timer);reject(e)}},1500);
+    };
+    document.body.appendChild(ifr);
+  });
+}
+function extractUrlsFromHtml(html){
+  var t=String(html||"").replace(/\\\//g,"/").replace(/\u0026/gi,"&").replace(/\u003d/gi,"=").replace(/\u003f/gi,"?").replace(/&amp;/gi,"&");
+  function pick(list){for(var i=0;i<list.length;i++){var m=t.match(list[i]);if(m&&m[1])return m[1].replace(/\\\//g,"/").replace(/&amp;/gi,"&").trim()}return ""}
+  var hd=pick([/(?:html5player\.)?setVideoUrlHigh\s*\(\s*["\x27]([^"\x27]+)["\x27]/i,/setVideoUrl\s*\(\s*["\x27]([^"\x27]+)["\x27]/i,/(?:"contentUrl"|"videoUrl")\s*:\s*"([^"]+\.(?:mp4|webm)(?:\?[^" ]*)?)"/i]);
+  var hls=pick([/(?:html5player\.)?setVideoHLS\s*\(\s*["\x27]([^"\x27]+)["\x27]/i,/(?:"hlsUrl"|"hls"|"manifestUrl")\s*:\s*"([^"]+\.m3u8(?:\?[^" ]*)?)"/i,/(https?:\/\/[^"\x27\s<>]+\.m3u8[^"\x27\s<>]*)/i]);
+  if(!hd){var raw=t.match(/(https?:\/\/[^"\x27\s<>]+\.(?:mp4|webm)(?:\?[^"\x27\s<>]*)?)/i);if(raw)hd=raw[1]}
+  if(/\.m3u8(?:[?#]|$)/i.test(hd)){if(!hls)hls=hd;hd=""}
+  return {hd:hd,hls:hls};
+}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+var progressModal=null;
+function showProgressModal(total){
+  if(progressModal)return;
+  progressModal=document.createElement("div");
+  progressModal.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px";
+  progressModal.innerHTML='<div style="background:#1c1c1c;border-radius:12px;padding:30px;max-width:500px;width:100%"><h2 style="color:#00c853;margin-bottom:16px">🚀 Auto Scraping</h2><div id="pmText" style="color:#aaa;margin-bottom:12px">Starting...</div><div style="background:#111;height:10px;border-radius:5px;overflow:hidden"><div id="pmBar" style="background:#00c853;height:100%;width:0%;transition:width .3s"></div></div><div id="pmStats" style="margin-top:12px;color:#888;font-size:13px"></div></div>';
+  document.body.appendChild(progressModal);
+}
+function updateProgress(cur,total,title){if(!progressModal)return;var pct=Math.round(cur/total*100);document.getElementById("pmText").textContent="("+cur+"/"+total+") "+title;document.getElementById("pmBar").style.width=pct+"%";document.getElementById("pmStats").textContent=pct+"%"};
+function hideProgressModal(){if(progressModal){progressModal.remove();progressModal=null}}
+async function editMovie(id){var pg=1,all=[];while(true){var r=await fetch(API_BASE + "/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();all=all.concat(d.items);if(pg>=d.totalPages)break;pg++}var mv=all.find(function(x){return x.id===id});if(!mv)return;$("eid").value=mv.id;$("title").value=mv.title;$("embedUrl").value=mv.embedUrl||"";$("watchUrl").value=mv.watchUrl||"";$("contentUrl").value=mv.contentUrl||"";$("hlsUrl").value=mv.hlsUrl||"";$("thumb").value=mv.thumbnail||"";$("previewUrl").value=mv.previewUrl||"";$("previewUrl").dataset.userEdited="1";$("vurl").value=mv.videoUrl||"";$("videoIdField").value="";$("ft").textContent="Edit Movie";$("sb").textContent="Update";$("cb").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}
+async function delMovie(id){if(!confirm("Delete?"))return;var r=await fetch(API_BASE + "/api/movies/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Admin-Password":token}});if(r.ok)loadList()}
+async function loadAds(){var r=await fetch(API_BASE + "/api/ads");var d=await r.json();$("adTopCode").value=d.top||"";$("adMiddleCode").value=d.middle||"";$("adFooterCode").value=d.footer||"";$("adSponsorCode").value=d.sponsor||""}
+async function saveAds(){var body={top:$("adTopCode").value,middle:$("adMiddleCode").value,footer:$("adFooterCode").value,sponsor:$("adSponsorCode").value};var m=$("adm");var r=await fetch(API_BASE + "/api/ads",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify(body)});if(r.ok){m.textContent="Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}
+async function loadIntervalLink(){try{var r=await fetch(API_BASE + "/api/interval-link");var d=await r.json();$("intervalLinkInput").value=d.url||"";$("intervalSecondsInput").value=d.seconds||60;$("intervalFirstDelayInput").value=d.firstDelay||15}catch(e){}}
+async function saveIntervalLink(){var u=$("intervalLinkInput").value.trim();var s=parseInt($("intervalSecondsInput").value)||60;var f=parseInt($("intervalFirstDelayInput").value)||15;var m=$("ilm");if(s<5){m.textContent="Min 5s";m.className="msg err show";return}try{var r=await fetch(API_BASE + "/api/interval-link",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u,seconds:s,firstDelay:f})});if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}
+async function loadAdFrame(){try{var r=await fetch(API_BASE + "/api/ad-frame");var d=await r.json();$("adFrameUrl").value=d.url||""}catch(e){}}
+async function loadHomeMode(){try{var r=await fetch(API_BASE + "/api/home-mode");var d=await r.json();$("homeHiddenToggle").checked=!!d.hidden}catch(e){}}
+async function saveHomeMode(){var hidden=$("homeHiddenToggle").checked,m=$("hmm");try{var r=await fetch(API_BASE + "/api/home-mode",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({hidden:hidden})});if(r.ok){m.textContent=hidden?"✅ Home content hidden (Coming Soon)":"✅ Home content visible";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},3000)}
+async function saveAdFrame(){var u=$("adFrameUrl").value.trim();var m=$("afm");try{var r=await fetch(API_BASE + "/api/ad-frame",{method:"POST",headers:{"Content-Type":"application/json","X-Admin-Password":token},body:JSON.stringify({url:u})});if(r.ok){m.textContent="✅ Saved";m.className="msg ok show"}else{m.textContent="Failed";m.className="msg err show"}}catch(e){m.textContent=e.message;m.className="msg err show"}setTimeout(function(){m.classList.remove("show")},2500)}
+var BULK_RUNNING=false,BULK_STOP=false;
+function bulkLog(msg,color){var b=$("bulkLog");if(!b)return;b.style.padding="10px";var d=document.createElement("div");d.style.cssText="padding:3px 0;border-bottom:1px solid #222;color:"+(color||"#ccc");d.textContent=msg;b.appendChild(d);b.scrollTop=b.scrollHeight}
+async function bulkGetExisting(){var set={};try{var pg=1;while(true){var r=await fetch(API_BASE+"/api/movies?page="+pg+"&noshuffle=1");var d=await r.json();(d.items||[]).forEach(function(x){if(x.embedUrl)set["e:"+x.embedUrl]=1;if(x.watchUrl)set["w:"+x.watchUrl]=1;if(x.contentUrl)set["c:"+x.contentUrl]=1;if(x.title)set["t:"+String(x.title).trim().toLowerCase()]=1});if(!d.totalPages||pg>=d.totalPages)break;pg++}}catch(e){}return set}
+function bulkFetchFast(url){
+  var px=[{pre:"https://api.allorigins.win/raw?url=",h:{}},{pre:"https://corsproxy.io/?url=",h:{}},{pre:"https://r.jina.ai/",h:{"Accept":"text/plain","X-Return-Format":"html"}}];
+  var ctrls=[];
+  var tries=px.map(function(p){var c=new AbortController();ctrls.push(c);var tm=setTimeout(function(){c.abort()},15000);return fetch(p.pre+encodeURIComponent(url),{headers:p.h,signal:c.signal}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(function(t){clearTimeout(tm);if(!t||t.length<200)throw new Error("empty");return t})});
+  return Promise.any(tries).then(function(t){ctrls.forEach(function(c){try{c.abort()}catch(e){}});return t}).catch(function(){return fetchHtmlBrowser(url)});
+}
+async function bulkImportWatchUrls(){
+  if(BULK_RUNNING)return;
+  var raw=($("bulkUrls").value||"").split(/[\s,]+/);var seen={},urls=[];
+  raw.forEach(function(u){u=u.trim();if(/^https?:\/\//i.test(u)&&!seen[u]){seen[u]=1;urls.push(u)}});
+  if(!urls.length){toast("কোনো সঠিক URL নেই","err");return}
+  BULK_RUNNING=true;BULK_STOP=false;$("bulkImportBtn").disabled=true;$("bulkStopBtn").classList.remove("hidden");$("bulkLog").innerHTML="";
+  bulkLog("মোট "+urls.length+"টি URL। আগের ভিডিও লিস্ট চেক করছি...","#ffd699");
+  var existing=await bulkGetExisting();var added=0,skipped=0,failed=0;var origLoadList=loadList;loadList=function(){};
+  try{
+    var CONC=4,pending=[];function startFetch(k){if(k<urls.length&&!pending[k]){pending[k]=bulkFetchFast(urls[k]).then(function(h){return {ok:true,h:h}},function(){return {ok:false}})}}
+    for(var i=0;i<urls.length;i++){
+      for(var k=i;k<i+CONC;k++)startFetch(k);
+      if(BULK_STOP){bulkLog("⏹ Stopped","#ffb6b6");break}
+      var url=urls[i],tag="("+(i+1)+"/"+urls.length+") ";
+      bulkLog(tag+"Fetching: "+url,"#aaddff");
+      var res=await pending[i];pending[i]=null;if(!res.ok){failed++;bulkLog(tag+"❌ Source আনা যায়নি","#ffb6b6");continue}var html=res.h;
+      reset();$("viewSource").value=html;parseViewSource();if(!$("watchUrl").value.trim())$("watchUrl").value=url;
+      var t=$("title").value.trim(),em=$("embedUrl").value.trim(),cu=$("contentUrl").value.trim(),vu=$("vurl").value.trim();
+      if(!t||(!em&&!cu&&!vu)){failed++;bulkLog(tag+"❌ Title/Video URL পাওয়া যায়নি","#ffb6b6");continue}
+      var wu=$("watchUrl").value.trim();if((em&&existing["e:"+em])||(wu&&existing["w:"+wu])||existing["w:"+url]||(cu&&existing["c:"+cu])||existing["t:"+t.toLowerCase()]){skipped++;bulkLog(tag+"⏭ আগেই আছে: "+t,"#ffd699");continue}
+      await saveMovie();
+      var am=$("am");if(am&&am.className.indexOf("ok")>-1){added++;if(em)existing["e:"+em]=1;if(wu)existing["w:"+wu]=1;existing["w:"+url]=1;if(cu)existing["c:"+cu]=1;existing["t:"+t.toLowerCase()]=1;bulkLog(tag+"✅ Added: "+t,"#b6ffb6")}else{failed++;bulkLog(tag+"❌ Save failed: "+(am?am.textContent:""),"#ffb6b6")}
+      await sleep(200);
+    }
+  }finally{
+    loadList=origLoadList;reset();$("viewSource").value="";$("psm").className="msg";
+    BULK_RUNNING=false;$("bulkImportBtn").disabled=false;$("bulkStopBtn").classList.add("hidden");
+    bulkLog("শেষ ✅ Added: "+added+" | ⏭ Skipped: "+skipped+" | ❌ Failed: "+failed,"#00c853");toast("Bulk import শেষ: "+added+" added");loadList();
+  }
+}
+document.addEventListener("DOMContentLoaded",function(){var b=$("bulkImportBtn"),s=$("bulkStopBtn");if(b)b.onclick=bulkImportWatchUrls;if(s)s.onclick=function(){BULK_STOP=true;bulkLog("Stop হচ্ছে... (চলমানটা শেষ করে থামবে)","#ffb6b6")}});
+</script></body></html>
