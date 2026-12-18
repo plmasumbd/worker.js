@@ -24,11 +24,13 @@ export default {
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (p === "/sitemap.xml") return sitemap(env);
     if (p === "/yandex_106836d7b53e76eb.html") return html('<html> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> </head> <body>Verification: 106836d7b53e76eb</body> </html>');
-    if (p === "/") return html(homePage());
+    if (p === "/site/partners") return partnersApi(request, env);
+    if (p === "/partners" || p === "/partners/") return withPartners(html(partnersPage()), env);
+    if (p === "/") return withPartners(html(homePage()), env);
     if (p === "/admin") return html(adminPage());
-    if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
+    if (p === "/watch") return withPartners(await watchPage(url.searchParams.get("id"), env), env);
     if (p === "/embed") return await embedPage(url.searchParams.get("id"));
-    if (p.startsWith("/tag/")) return await tagPage(decodeURIComponent(p.slice(5)).replace(/\/+$/, ""), Number(url.searchParams.get("page") || 1));
+    if (p.startsWith("/tag/")) return withPartners(await tagPage(decodeURIComponent(p.slice(5)).replace(/\/+$/, ""), Number(url.searchParams.get("page") || 1)), env);
 
     return goHomePage(404);
   }
@@ -425,7 +427,7 @@ async function loadHomeTabs(boxId,current,isHome){
 loadHomeTabs("homeTabs",S,true);
 initSuggest("searchInput",function(){triggerSearch()});
 loadAdFrameUrl().then(function(){load(1)});
-</script></body></html>`;
+</script><!--PARTNERS--></body></html>`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1016,7 +1018,7 @@ loadHomeTabs("watchTabs","",false);
 initSuggest("watchSearchInput",function(){searchVideos()});
 loadData();
 loadBottomAdFrame();
-</script></body></html>`;
+</script><!--PARTNERS--></body></html>`;
   return new Response(page, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "index, follow" } });
 }
 
@@ -1486,7 +1488,7 @@ async function tagPage(slug, page) {
     + '<meta property="og:title" content="' + escH(titleTxt) + '"><meta property="og:description" content="' + escH(descTxt.slice(0, 300)) + '"><meta property="og:url" content="' + escH(canonical) + '">' + (items[0] && items[0].thumbnail ? '<meta property="og:image" content="' + escH(items[0].thumbnail) + '">' : "")
     + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, "\\u003c") + '</script>'
     + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee}header{background:#1a1a1a;padding:12px 16px;border-bottom:2px solid #ff0040}header a{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none}.wrap{max-width:1200px;margin:0 auto;padding:16px}h1{font-size:22px;margin:6px 0 8px}.intro{color:#aaa;font-size:14px;line-height:1.6;margin-bottom:14px}.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.cats a,.pg a,.pg span{color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:6px 13px;font-size:13px;text-decoration:none}.cats a.on,.pg a.on{background:#ff0040;border-color:#ff0040;color:#fff}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{background:#1c1c1c;border-radius:8px;overflow:hidden;color:#eee;text-decoration:none;display:block}.th{aspect-ratio:16/9;background:#333 center/cover no-repeat}.card h2{font-size:14px;font-weight:600;line-height:1.4;padding:8px 10px 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.v{font-size:12px;color:#888;padding:0 10px 10px}.pg{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:22px 0}@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body><script>' + PX_JS + '</script>'
-    + '<header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + escH(label) + ' Videos' + (page > 1 ? " - Page " + page : "") + '</h1><p class="intro">' + escH(descTxt) + '</p><nav class="cats"><a href="/">All</a>' + cats + '</nav><div class="grid">' + cards + '</div><nav class="pg">' + pager + '</nav></div></body></html>';
+    + '<header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + escH(label) + ' Videos' + (page > 1 ? " - Page " + page : "") + '</h1><p class="intro">' + escH(descTxt) + '</p><nav class="cats"><a href="/">All</a>' + cats + '</nav><div class="grid">' + cards + '</div><nav class="pg">' + pager + '</nav></div><!--PARTNERS--></body></html>';
   return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" } });
 }
 
@@ -1498,4 +1500,58 @@ async function embedPage(id) {
   const src = API_BASE + "/api/stream?id=" + encodeURIComponent(movie.id) + "&quality=hd";
   const out = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escH(t) + ' | AdultMovie</title><link rel="canonical" href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '"><style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}a{position:fixed;left:8px;bottom:8px;color:#ff315f;font:600 12px system-ui;text-decoration:none}</style></head><body><script>' + PX_JS + '</script><video controls playsinline preload="metadata" poster="' + escH(movie.thumbnail || "") + '" src="' + escH(src) + '"></video><a href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '" target="_top">AdultMovie.top</a></body></html>';
   return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+}
+
+// ═══ Partners (editable from Admin > Partners, saved in KV "partners_links") ═══
+const DEFAULT_PARTNERS = [{"name": "PornRanked", "url": "https://pornranked.com"}, {"name": "LindyList", "url": "https://www.lindylist.org"}, {"name": "Love8", "url": "https://love8.me"}, {"name": "PrnSites", "url": "https://prnsites.com"}, {"name": "AdultList", "url": "https://adultlist.net"}, {"name": "18.Network", "url": "https://www.18.network"}, {"name": "PornFreeSites", "url": "https://www.pornfreesites.com"}, {"name": "The Porn Map", "url": "https://thepornmap.com"}, {"name": "NakedSites", "url": "https://nakedsites.com"}, {"name": "ZoneAdulte", "url": "https://zoneadulte.com"}];
+let PARTNERS_CACHE = null, PARTNERS_AT = 0;
+async function getPartners(env) {
+  if (PARTNERS_CACHE && Date.now() - PARTNERS_AT < 60000) return PARTNERS_CACHE;
+  let list = null;
+  try { const raw = env && env.MOVIES ? await env.MOVIES.get("partners_links") : null; if (raw) list = JSON.parse(raw); } catch (e) {}
+  if (!Array.isArray(list)) list = DEFAULT_PARTNERS;
+  PARTNERS_CACHE = list; PARTNERS_AT = Date.now();
+  return list;
+}
+function cleanPartners(arr) {
+  return (Array.isArray(arr) ? arr : []).map(x => ({ name: String((x && x.name) || "").trim().slice(0, 60), url: String((x && x.url) || "").trim().slice(0, 300) }))
+    .filter(x => x.name && /^https?:\/\/[^\s"'<>]+$/i.test(x.url)).slice(0, 100);
+}
+function escP(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function partnersFooterHtml(list) {
+  if (!list.length) return "";
+  const links = list.map(x => '<a href="' + escP(x.url) + '" target="_blank" style="color:#bbb">' + escP(x.name) + '</a>').join(" &middot; ");
+  return '<div id="partnersFooter" style="text-align:center;font-size:12px;color:#888;padding:18px 10px 70px;line-height:1.9">Partners: ' + links + ' &middot; <a href="/partners" style="color:#bbb">All partners</a></div>';
+}
+async function withPartners(resp, env) {
+  try {
+    const ct = resp.headers.get("content-type") || "";
+    if (!ct.includes("text/html")) return resp;
+    const t = await resp.text();
+    const h = new Headers(resp.headers);
+    if (!t.includes("<!--PARTNERS-->") && !t.includes("<!--PARTNERS_LIST-->")) return new Response(t, { status: resp.status, headers: h });
+    const list = await getPartners(env);
+    const items = list.map(x => '<li><a href="' + escP(x.url) + '" target="_blank">' + escP(x.name) + '</a></li>').join("");
+    const out = t.replace("<!--PARTNERS-->", partnersFooterHtml(list)).replace("<!--PARTNERS_LIST-->", items || "<li>No partners yet.</li>");
+    return new Response(out, { status: resp.status, headers: h });
+  } catch (e) { return resp; }
+}
+async function partnersApi(request, env) {
+  const cors = { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
+  if (request.method === "GET") return new Response(JSON.stringify({ partners: await getPartners(env) }), { headers: Object.assign({}, cors, { "Cache-Control": request.headers.get("X-Admin-Password") ? "no-store" : "public, max-age=300" }) });
+  if (request.method !== "POST") return new Response(JSON.stringify({ error: "Method not allowed" }), { status: 405, headers: cors });
+  const pwd = request.headers.get("X-Admin-Password") || "";
+  let ok = false;
+  try { const r = await fetch(API_BASE + "/api/check-auth", { headers: { "X-Admin-Password": pwd } }); ok = r.ok; } catch (e) {}
+  if (!pwd || !ok) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: cors });
+  if (!env || !env.MOVIES) return new Response(JSON.stringify({ error: "KV not bound" }), { status: 500, headers: cors });
+  let b = {};
+  try { b = await request.json(); } catch (e) { return new Response(JSON.stringify({ error: "Invalid JSON" }), { status: 400, headers: cors }); }
+  const list = cleanPartners(b.partners);
+  await env.MOVIES.put("partners_links", JSON.stringify(list));
+  PARTNERS_CACHE = list; PARTNERS_AT = Date.now();
+  return new Response(JSON.stringify({ success: true, partners: list }), { headers: cors });
+}
+function partnersPage() {
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Partners | AdultMovie</title><meta name="description" content="Partner sites and adult directories that list AdultMovie.top."><meta name="robots" content="index,follow"><link rel="canonical" href="https://adultmovie.top/partners"><style>body{background:#0f0f0f;color:#ddd;font-family:Arial,sans-serif;margin:0}header{padding:14px 18px;background:#181818}header a{color:#ff0040;font-weight:700;text-decoration:none;font-size:20px}.wrap{max-width:800px;margin:0 auto;padding:20px}a{color:#4fc3f7}li{margin:8px 0}</style></head><body><header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>Our Partners</h1><p>Trusted adult directories and partner sites.</p><ul><!--PARTNERS_LIST--></ul><p><a href="/">&larr; Back to videos</a></p></div></body></html>';
 }
