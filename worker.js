@@ -5,7 +5,7 @@ const PAGE_SIZE = 30;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
 // Thumbnail/preview fallback: if the visitor's network blocks the thumb CDN, load them through cc.rexo.top/api/img (no Cloudflare usage).
-const PX_JS = `(function(){var PXB="https://cc.rexo.top/api/img?u=";function pxU(u){return (u&&u.indexOf("//thumb")>=0&&u.indexOf("xnxx-cdn.com")>0&&u.indexOf(PXB)!==0)?PXB+encodeURIComponent(u):u}function fixStyle(st){var out="",i=0,k;while((k=st.indexOf("url(",i))>=0){var e=st.indexOf(")",k);if(e<0)break;var inner=st.slice(k+4,e);var q=inner.charAt(0);var raw=(q==="'"||q==='"')?inner.slice(1,-1):inner;out+=st.slice(i,k)+"url('"+pxU(raw)+"')";i=e+1}return out+st.slice(i)}function pxEl(el){if(!el||el.nodeType!==1)return;var st=el.getAttribute("style");if(st&&st.indexOf("xnxx-cdn.com")>0){var ns=fixStyle(st);if(ns!==st)el.setAttribute("style",ns)}["src","poster"].forEach(function(a){var v=el.getAttribute(a);if(v){var nv=pxU(v);if(nv!==v)el.setAttribute(a,nv)}})}function pxAll(r){pxEl(r);if(!r.querySelectorAll)return;var l=r.querySelectorAll("[style*='xnxx-cdn'],video,img,source");for(var i=0;i<l.length;i++)pxEl(l[i])}function pxOn(){if(window.__pxOn)return;window.__pxOn=1;pxAll(document.documentElement);new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==="attributes")pxEl(m.target);else for(var j=0;j<m.addedNodes.length;j++){if(m.addedNodes[j].nodeType===1)pxAll(m.addedNodes[j])}})}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["style","src","poster"]})}var k="px_mode",v=null;try{v=JSON.parse(localStorage.getItem(k)||"null")}catch(e){}if(v&&Date.now()-v.t<432e5){if(v.on)pxOn();return}var done=0,img=new Image(),t=setTimeout(function(){fin(1)},5000);function fin(on){if(done)return;done=1;clearTimeout(t);try{localStorage.setItem(k,JSON.stringify({on:on,t:Date.now()}))}catch(e){}if(on){if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",pxOn);else pxOn()}}img.onload=function(){fin(0)};img.onerror=function(){fin(1)};img.src="https://thumb-cdn77.xnxx-cdn.com/0d5839b4-3ca2-412d-8e2f-3a1d4e26d2a8/0/xn_14_t.jpg?px="+Date.now()})();`;
+const PX_JS = `(function(){var PXB="https://cc.rexo.top/api/img?u=";function pxU(u){return (u&&u.indexOf("//thumb")>=0&&u.indexOf("xnxx-cdn.com")>0&&u.indexOf(PXB)!==0)?PXB+encodeURIComponent(u):u}function fixStyle(st){var out="",i=0,k;while((k=st.indexOf("url(",i))>=0){var e=st.indexOf(")",k);if(e<0)break;var inner=st.slice(k+4,e);var q=inner.charAt(0);var raw=(q==="'"||q==='"')?inner.slice(1,-1):inner;out+=st.slice(i,k)+"url('"+pxU(raw)+"')";i=e+1}return out+st.slice(i)}function pxEl(el){if(!el||el.nodeType!==1)return;var st=el.getAttribute("style");if(st&&st.indexOf("xnxx-cdn.com")>0){var ns=fixStyle(st);if(ns!==st)el.setAttribute("style",ns)}["src","poster"].forEach(function(a){var v=el.getAttribute(a);if(v){var nv=pxU(v);if(nv!==v){el.setAttribute(a,nv);if(a==="src"&&el.tagName==="VIDEO"&&el.muted){try{var pp=el.play();if(pp&&pp.catch)pp.catch(function(){})}catch(e){}}}}})}function pxAll(r){pxEl(r);if(!r.querySelectorAll)return;var l=r.querySelectorAll("[style*='xnxx-cdn'],video,img,source");for(var i=0;i<l.length;i++)pxEl(l[i])}function pxOn(){if(window.__pxOn)return;window.__pxOn=1;pxAll(document.documentElement);new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==="attributes")pxEl(m.target);else for(var j=0;j<m.addedNodes.length;j++){if(m.addedNodes[j].nodeType===1)pxAll(m.addedNodes[j])}})}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["style","src","poster"]})}var k="px_mode",v=null;try{v=JSON.parse(localStorage.getItem(k)||"null")}catch(e){}if(v&&Date.now()-v.t<432e5){if(v.on)pxOn();return}var done=0,img=new Image(),t=setTimeout(function(){fin(1)},5000);function fin(on){if(done)return;done=1;clearTimeout(t);try{localStorage.setItem(k,JSON.stringify({on:on,t:Date.now()}))}catch(e){}if(on){if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",pxOn);else pxOn()}}img.onload=function(){fin(0)};img.onerror=function(){fin(1)};img.src="https://thumb-cdn77.xnxx-cdn.com/0d5839b4-3ca2-412d-8e2f-3a1d4e26d2a8/0/xn_14_t.jpg?px="+Date.now()})();`;
 
 // ═══════════════════════════════════════════════════════════
 export default {
@@ -785,7 +785,7 @@ var activeHls=null,activeQuality="hd";
 function playContent(){
   var pb=$("pb");pb.innerHTML="";
   var v=document.createElement("video");
-  var hasUltra=!!(movieData&&movieData.hlsUrl)&&!cdnBlocked()&&retryCount===0;
+  var hasUltra=!!(movieData&&movieData.hlsUrl)&&retryCount===0;
   activeQuality=hasUltra?"hls":"hd";
   v.controls=true;v.autoplay=false;v.playsInline=true;v.preload="auto";
   v.style.cssText="width:100%;height:100%;object-fit:contain;background:#000";
@@ -809,16 +809,16 @@ function playContent(){
   var qs=$("qualitySelect");
   var hasHD=!!(movieData&&movieData.contentUrl);
   var hasHLS=hasUltra;
-  $("qualityBar").style.display=(hasHD&&hasHLS)?"flex":"none";
+  $("qualityBar").style.display=(movieData&&movieData.hlsUrl)?"flex":"none";
   qs.value=hasHLS?"hls":"hd";
   qs.onchange=function(){switchQuality(qs.value)};
   if(activeHls){try{activeHls.destroy()}catch(e){}activeHls=null}
   if(hasHLS){
-    if(v.canPlayType("application/vnd.apple.mpegurl")){v.src=movieData.hlsUrl;v.load()}
+    if(v.canPlayType("application/vnd.apple.mpegurl")){v.src=hlsSrc();v.load()}
     else if(window.Hls&&Hls.isSupported()){
       activeHls=new Hls({enableWorker:true});
       watchHlsErrors(activeHls);
-      activeHls.loadSource(movieData.hlsUrl);
+      activeHls.loadSource(hlsSrc());
       activeHls.attachMedia(v);
     }else{
       activeQuality="hd";
@@ -840,8 +840,8 @@ function switchQuality(q){
   if(activeHls){try{activeHls.destroy()}catch(e){}activeHls=null}
   v.pause();v.removeAttribute("src");v.load();
   if(q==="hd"){v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now();v.load()}
-  else if(v.canPlayType("application/vnd.apple.mpegurl")){v.src=movieData.hlsUrl;v.load()}
-  else if(window.Hls&&Hls.isSupported()){activeHls=new Hls({enableWorker:true});watchHlsErrors(activeHls);activeHls.loadSource(movieData.hlsUrl);activeHls.attachMedia(v)}
+  else if(v.canPlayType("application/vnd.apple.mpegurl")){v.src=hlsSrc();v.load()}
+  else if(window.Hls&&Hls.isSupported()){activeHls=new Hls({enableWorker:true});watchHlsErrors(activeHls);activeHls.loadSource(hlsSrc());activeHls.attachMedia(v)}
   else{alert("এই ব্রাউজারে HLS support নেই");$("qualitySelect").value="hd";activeQuality="hd";v.src=API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd";v.load();return}
   var restored=false;
   function restore(){if(restored)return;restored=true;try{v.currentTime=at}catch(e){}if(wasPlaying)v.play().catch(function(){})}
@@ -950,6 +950,7 @@ function initSuggest(inputId,onPick){
 }
 
 // Stream source: normally cc.rexo.top stream; if that fails (retry), try the video CDN link directly
+function hlsSrc(){var u=movieData&&movieData.hlsUrl;return (u&&cdnBlocked())?API_BASE+"/api/img?u="+encodeURIComponent(u):u}
 function cdnBlocked(){if(window.__pxOn)return true;try{var x=JSON.parse(localStorage.getItem("px_mode")||"null");return !!(x&&x.on)}catch(e){return false}}
 function streamSrc(){var direct=movieData&&(movieData.contentUrl||movieData.videoUrl);if(retryCount%2===1&&direct&&!cdnBlocked())return direct;return API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now()}
 // ===== Auto-recover playback after network drops (no manual reload needed) =====
@@ -960,7 +961,7 @@ function recoverPlayback(){
   RECOVER_BUSY=true;setTimeout(function(){RECOVER_BUSY=false},8000);
   var at=v.currentTime||0;
   if(activeHls){try{activeHls.stopLoad();activeHls.startLoad(at)}catch(e){}try{activeHls.recoverMediaError()}catch(e){}v.play().catch(function(){});return}
-  var src=(activeQuality==="hls"&&movieData.hlsUrl)?movieData.hlsUrl:(API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now());
+  var src=(activeQuality==="hls"&&movieData.hlsUrl)?hlsSrc():(API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now());
   v.src=src;v.load();
   v.addEventListener("loadedmetadata",function(){try{v.currentTime=at}catch(e){}v.play().catch(function(){});RECOVER_BUSY=false},{once:true});
 }
@@ -981,7 +982,7 @@ function watchHlsErrors(h){
     if(!data||!data.fatal)return;
     if(data.type===Hls.ErrorTypes.NETWORK_ERROR){
       HLS_NET_FAILS++;
-      if(HLS_NET_FAILS>2&&movieData){if(!videoReady){try{localStorage.setItem("px_mode",JSON.stringify({on:1,t:Date.now()}))}catch(e){}}switchQuality("hd");$("qualitySelect").value="hd";return}
+      if(HLS_NET_FAILS>2&&movieData){if(!cdnBlocked()){try{localStorage.setItem("px_mode",JSON.stringify({on:1,t:Date.now()}))}catch(e){}switchQuality("hls");return}switchQuality("hd");$("qualitySelect").value="hd";return}
       setTimeout(function(){try{h.startLoad()}catch(e){}},1500);
     }else if(data.type===Hls.ErrorTypes.MEDIA_ERROR){try{h.recoverMediaError()}catch(e){}}
   });
