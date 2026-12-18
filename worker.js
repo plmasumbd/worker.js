@@ -4,6 +4,8 @@ const API_BASE = "https://cc.rexo.top";
 const PAGE_SIZE = 30;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
+// Thumbnail/preview fallback: if the visitor's network blocks the thumb CDN, load them through cc.rexo.top/api/img (no Cloudflare usage).
+const PX_JS = `(function(){var PXB="https://cc.rexo.top/api/img?u=";function pxU(u){return (u&&u.indexOf("//thumb")>=0&&u.indexOf("xnxx-cdn.com")>0&&u.indexOf(PXB)!==0)?PXB+encodeURIComponent(u):u}function fixStyle(st){var out="",i=0,k;while((k=st.indexOf("url(",i))>=0){var e=st.indexOf(")",k);if(e<0)break;var inner=st.slice(k+4,e);var q=inner.charAt(0);var raw=(q==="'"||q==='"')?inner.slice(1,-1):inner;out+=st.slice(i,k)+"url('"+pxU(raw)+"')";i=e+1}return out+st.slice(i)}function pxEl(el){if(!el||el.nodeType!==1)return;var st=el.getAttribute("style");if(st&&st.indexOf("xnxx-cdn.com")>0){var ns=fixStyle(st);if(ns!==st)el.setAttribute("style",ns)}["src","poster"].forEach(function(a){var v=el.getAttribute(a);if(v){var nv=pxU(v);if(nv!==v)el.setAttribute(a,nv)}})}function pxAll(r){pxEl(r);if(!r.querySelectorAll)return;var l=r.querySelectorAll("[style*='xnxx-cdn'],video,img,source");for(var i=0;i<l.length;i++)pxEl(l[i])}function pxOn(){if(window.__pxOn)return;window.__pxOn=1;pxAll(document.documentElement);new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==="attributes")pxEl(m.target);else for(var j=0;j<m.addedNodes.length;j++){if(m.addedNodes[j].nodeType===1)pxAll(m.addedNodes[j])}})}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["style","src","poster"]})}var k="px_mode",v=null;try{v=JSON.parse(localStorage.getItem(k)||"null")}catch(e){}if(v&&Date.now()-v.t<432e5){if(v.on)pxOn();return}var done=0,img=new Image(),t=setTimeout(function(){fin(1)},5000);function fin(on){if(done)return;done=1;clearTimeout(t);try{localStorage.setItem(k,JSON.stringify({on:on,t:Date.now()}))}catch(e){}if(on){if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",pxOn);else pxOn()}}img.onload=function(){fin(0)};img.onerror=function(){fin(1)};img.src="https://thumb-cdn77.xnxx-cdn.com/0d5839b4-3ca2-412d-8e2f-3a1d4e26d2a8/0/xn_14_t.jpg?px="+Date.now()})();`;
 
 // ═══════════════════════════════════════════════════════════
 export default {
@@ -94,7 +96,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 .pager{display:flex;justify-content:center;gap:8px;margin-top:40px;flex-wrap:wrap}.pager button{padding:10px 16px;background:#1c1c1c;color:#eee;border:1px solid #333;border-radius:6px;cursor:pointer}
 .pager button.active{background:#ff0040;border-color:#ff0040}.pager button:disabled{opacity:.3}.pager .pg-dots{padding:10px 4px;color:#888;font-weight:700;letter-spacing:2px}@media(max-width:600px){.pager{gap:6px}.pager button{padding:8px 11px;font-size:13px}}
 .empty{text-align:center;padding:60px;color:#666;grid-column:1/-1}.ad{margin:20px 0;text-align:center;overflow:hidden}
-</style></head><body>
+</style></head><body><script>${PX_JS}</script>
 <header><a href="https://adultmovie.top/" class="logo" aria-label="AdultMovie.top Home">AdultMovie.top</a><button type="button" class="search-toggle" id="homeSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleHomeSearch()">⌕</button><form class="search-box search-hidden" onsubmit="event.preventDefault();triggerSearch()"><span class="search-icon" aria-hidden="true">⌕</span><input id="searchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form></header>
 <div class="box"><div id="adTop" style="height:0;margin:0;overflow:hidden"></div><div id="homeTabs" class="htabs"></div><div class="ad" id="adSponsor"></div><div id="pagerTop" class="pager" style="margin:0 0 22px"></div><div id="grid" class="grid"></div><div class="ad" id="adMiddle"></div><div id="pager" class="pager"></div><div class="ad" id="adBot"></div><div class="ad" id="adFooter"></div></div>
 <script>
@@ -516,7 +518,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 .quality-bar{position:absolute;right:12px;top:12px;z-index:30;display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.75);padding:7px 9px;border-radius:8px}
 .quality-bar select,.quality-bar button{background:#222;color:#fff;border:1px solid #555;border-radius:5px;padding:7px;font-size:12px}
 .quality-bar button{cursor:pointer}
-</style></head><body>
+</style></head><body><script>${PX_JS}</script>
 <header><a href="https://adultmovie.top/" class="logo">AdultMovie.top</a><button type="button" class="watch-search-toggle" id="watchSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleWatchSearch()">⌕</button><form class="watch-search search-hidden" onsubmit="event.preventDefault();searchVideos()"><input id="watchSearchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form><a href="https://adultmovie.top/" class="back-btn">← Home</a></header>
 <div class="wrap">
 <div class="player-wrap" id="playerWrap">
@@ -783,7 +785,7 @@ var activeHls=null,activeQuality="hd";
 function playContent(){
   var pb=$("pb");pb.innerHTML="";
   var v=document.createElement("video");
-  var hasUltra=!!(movieData&&movieData.hlsUrl);
+  var hasUltra=!!(movieData&&movieData.hlsUrl)&&!cdnBlocked()&&retryCount===0;
   activeQuality=hasUltra?"hls":"hd";
   v.controls=true;v.autoplay=false;v.playsInline=true;v.preload="auto";
   v.style.cssText="width:100%;height:100%;object-fit:contain;background:#000";
@@ -806,7 +808,7 @@ function playContent(){
   pb.appendChild(v);trackView();
   var qs=$("qualitySelect");
   var hasHD=!!(movieData&&movieData.contentUrl);
-  var hasHLS=!!(movieData&&movieData.hlsUrl);
+  var hasHLS=hasUltra;
   $("qualityBar").style.display=(hasHD&&hasHLS)?"flex":"none";
   qs.value=hasHLS?"hls":"hd";
   qs.onchange=function(){switchQuality(qs.value)};
@@ -948,7 +950,8 @@ function initSuggest(inputId,onPick){
 }
 
 // Stream source: normally cc.rexo.top stream; if that fails (retry), try the video CDN link directly
-function streamSrc(){var direct=movieData&&(movieData.contentUrl||movieData.videoUrl);if(retryCount%2===1&&direct)return direct;return API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now()}
+function cdnBlocked(){if(window.__pxOn)return true;try{var x=JSON.parse(localStorage.getItem("px_mode")||"null");return !!(x&&x.on)}catch(e){return false}}
+function streamSrc(){var direct=movieData&&(movieData.contentUrl||movieData.videoUrl);if(retryCount%2===1&&direct&&!cdnBlocked())return direct;return API_BASE+"/api/stream?id="+encodeURIComponent(movieData.id)+"&quality=hd&t="+Date.now()}
 // ===== Auto-recover playback after network drops (no manual reload needed) =====
 var RECOVER_BUSY=false,STALL_TIMER=null,LAST_T=-1,HLS_NET_FAILS=0;
 function recoverPlayback(){
@@ -978,7 +981,7 @@ function watchHlsErrors(h){
     if(!data||!data.fatal)return;
     if(data.type===Hls.ErrorTypes.NETWORK_ERROR){
       HLS_NET_FAILS++;
-      if(HLS_NET_FAILS>4&&movieData&&movieData.contentUrl){switchQuality("hd");$("qualitySelect").value="hd";return}
+      if(HLS_NET_FAILS>2&&movieData){if(!videoReady){try{localStorage.setItem("px_mode",JSON.stringify({on:1,t:Date.now()}))}catch(e){}}switchQuality("hd");$("qualitySelect").value="hd";return}
       setTimeout(function(){try{h.startLoad()}catch(e){}},1500);
     }else if(data.type===Hls.ErrorTypes.MEDIA_ERROR){try{h.recoverMediaError()}catch(e){}}
   });
@@ -1481,7 +1484,7 @@ async function tagPage(slug, page) {
     + '<title>' + escH(titleTxt) + '</title><meta name="description" content="' + escH(descTxt.slice(0, 300)) + '"><meta name="robots" content="index,follow,max-image-preview:large"><meta name="rating" content="adult"><link rel="canonical" href="' + escH(canonical) + '">'
     + '<meta property="og:title" content="' + escH(titleTxt) + '"><meta property="og:description" content="' + escH(descTxt.slice(0, 300)) + '"><meta property="og:url" content="' + escH(canonical) + '">' + (items[0] && items[0].thumbnail ? '<meta property="og:image" content="' + escH(items[0].thumbnail) + '">' : "")
     + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, "\\u003c") + '</script>'
-    + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee}header{background:#1a1a1a;padding:12px 16px;border-bottom:2px solid #ff0040}header a{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none}.wrap{max-width:1200px;margin:0 auto;padding:16px}h1{font-size:22px;margin:6px 0 8px}.intro{color:#aaa;font-size:14px;line-height:1.6;margin-bottom:14px}.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.cats a,.pg a,.pg span{color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:6px 13px;font-size:13px;text-decoration:none}.cats a.on,.pg a.on{background:#ff0040;border-color:#ff0040;color:#fff}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{background:#1c1c1c;border-radius:8px;overflow:hidden;color:#eee;text-decoration:none;display:block}.th{aspect-ratio:16/9;background:#333 center/cover no-repeat}.card h2{font-size:14px;font-weight:600;line-height:1.4;padding:8px 10px 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.v{font-size:12px;color:#888;padding:0 10px 10px}.pg{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:22px 0}@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body>'
+    + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee}header{background:#1a1a1a;padding:12px 16px;border-bottom:2px solid #ff0040}header a{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none}.wrap{max-width:1200px;margin:0 auto;padding:16px}h1{font-size:22px;margin:6px 0 8px}.intro{color:#aaa;font-size:14px;line-height:1.6;margin-bottom:14px}.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.cats a,.pg a,.pg span{color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:6px 13px;font-size:13px;text-decoration:none}.cats a.on,.pg a.on{background:#ff0040;border-color:#ff0040;color:#fff}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{background:#1c1c1c;border-radius:8px;overflow:hidden;color:#eee;text-decoration:none;display:block}.th{aspect-ratio:16/9;background:#333 center/cover no-repeat}.card h2{font-size:14px;font-weight:600;line-height:1.4;padding:8px 10px 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.v{font-size:12px;color:#888;padding:0 10px 10px}.pg{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:22px 0}@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body><script>' + PX_JS + '</script>'
     + '<header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + escH(label) + ' Videos' + (page > 1 ? " - Page " + page : "") + '</h1><p class="intro">' + escH(descTxt) + '</p><nav class="cats"><a href="/">All</a>' + cats + '</nav><div class="grid">' + cards + '</div><nav class="pg">' + pager + '</nav></div></body></html>';
   return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" } });
 }
@@ -1492,6 +1495,6 @@ async function embedPage(id) {
   if (!movie) return goHomePage(404);
   const t = decH(movie.title || "Video");
   const src = API_BASE + "/api/stream?id=" + encodeURIComponent(movie.id) + "&quality=hd";
-  const out = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escH(t) + ' | AdultMovie</title><link rel="canonical" href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '"><style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}a{position:fixed;left:8px;bottom:8px;color:#ff315f;font:600 12px system-ui;text-decoration:none}</style></head><body><video controls playsinline preload="metadata" poster="' + escH(movie.thumbnail || "") + '" src="' + escH(src) + '"></video><a href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '" target="_top">AdultMovie.top</a></body></html>';
+  const out = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escH(t) + ' | AdultMovie</title><link rel="canonical" href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '"><style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}a{position:fixed;left:8px;bottom:8px;color:#ff315f;font:600 12px system-ui;text-decoration:none}</style></head><body><script>' + PX_JS + '</script><video controls playsinline preload="metadata" poster="' + escH(movie.thumbnail || "") + '" src="' + escH(src) + '"></video><a href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '" target="_top">AdultMovie.top</a></body></html>';
   return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
 }
