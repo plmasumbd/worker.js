@@ -454,7 +454,7 @@ async function watchPage(id, env) {
   const description = (rawDescription || ("Watch " + title + " on AdultMovie. Explore related videos." )).slice(0, 300);
   const escMeta = escHtml;
   const thumb = /^https:\/\//i.test(movie.thumbnail || "") ? movie.thumbnail : "";
-  const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": movie.createdAt ? new Date(movie.createdAt).toISOString() : undefined, "embedUrl": canonical, "url": canonical };
+  const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": (function(){ const d = new Date(Number.isFinite(Number(movie.createdAt)) ? Number(movie.createdAt) : movie.createdAt); return movie.createdAt && !isNaN(d) ? d.toISOString() : undefined; })(), "embedUrl": canonical, "url": canonical };
   const seoHead = `<title>${escMeta(title)} | AdultMovie</title>
 <meta name="description" content="${escMeta(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">

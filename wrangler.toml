@@ -2,6 +2,14 @@ name = "workerjs"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
+# Static files (home, admin, robots) = free & unlimited, Worker request limit e gone hoy na.
+# Worker shudhu cholbe /watch, /sitemap.xml, /api/*, bhul link e.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
 # MAIN KV: preserves the existing Video List, Ads Code, Ads Config and settings.
 [[kv_namespaces]]
 binding = "MOVIES"
@@ -11,7 +19,3 @@ id = "f002f7d585224a0f92c4bd0da4084f19"
 [[kv_namespaces]]
 binding = "MOVIES_OLD"
 id = "a96acfe717124dafa56bbcd77e32b124"
-
-# MOVIES_1 to MOVIES_5 use Cloudflare API from worker_failover.txt.
-# Their Account IDs, tokens and namespace IDs are configured in that file.
-# No EXT_KV_ACCOUNTS_JSON Worker Secret is required.
