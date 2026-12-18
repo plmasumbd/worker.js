@@ -4,7 +4,7 @@ const API_BASE = "https://cc.rexo.top";
 const PAGE_SIZE = 30;
 const CACHE_TTL = 5 * 60 * 1000;
 const URL_SAFETY_MARGIN = 90 * 1000;
- 
+
 // ═══════════════════════════════════════════════════════════
 export default {
   async fetch(request, env) {
@@ -24,6 +24,8 @@ export default {
     if (p === "/") return html(homePage());
     if (p === "/admin") return html(adminPage());
     if (p === "/watch") return await watchPage(url.searchParams.get("id"), env);
+    if (p === "/embed") return await embedPage(url.searchParams.get("id"));
+    if (p.startsWith("/tag/")) return await tagPage(decodeURIComponent(p.slice(5)).replace(/\/+$/, ""), Number(url.searchParams.get("page") || 1));
 
     return goHomePage(404);
   }
@@ -440,6 +442,10 @@ async function watchPage(id, env) {
     }
   }
   if (!movie) return goHomePage(404);
+  const [seoRelated, seoTabs] = await Promise.all([
+    apiJson("/api/movies/related?id=" + encodeURIComponent(movie.id)).then(d => (d && d.items) || []).catch(() => []),
+    getTabs()
+  ]);
   // Decode common HTML entities before writing real, readable server-rendered text.
   const decodeEntities = value => String(value || "")
     .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
@@ -451,11 +457,13 @@ async function watchPage(id, env) {
   const title = decodeEntities(movie.title || "Watch video").replace(/[\r\n\t]+/g, " ").trim().slice(0, 180) || "Watch video";
   const canonical = "https://adultmovie.top/watch?id=" + encodeURIComponent(movie.id);
   const rawDescription = decodeEntities(movie.description || movie.summary || movie.plot || "").replace(/[\r\n\t]+/g, " ").trim();
-  const description = (rawDescription || ("Watch " + title + " on AdultMovie. Explore related videos." )).slice(0, 300);
+  const relTitles = seoRelated.slice(0, 3).map(m => decodeEntities(m.title || "").trim()).filter(Boolean);
+  const viewsTxt = Number(movie.views) > 0 ? " " + Number(movie.views).toLocaleString("en-US") + " views." : "";
+  const description = (rawDescription || ("Watch " + title + " free in HD on AdultMovie. Stream the full " + title + " video online, no signup." + viewsTxt + (relTitles.length ? " Similar videos: " + relTitles.join(", ") + "." : ""))).slice(0, 300);
   const escMeta = escHtml;
   const thumb = /^https:\/\//i.test(movie.thumbnail || "") ? movie.thumbnail : "";
-  const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": (function(){ const d = new Date(Number.isFinite(Number(movie.createdAt)) ? Number(movie.createdAt) : movie.createdAt); return movie.createdAt && !isNaN(d) ? d.toISOString() : undefined; })(), "embedUrl": canonical, "url": canonical };
-  const seoHead = `<title>${escMeta(title)} | AdultMovie</title>
+  const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": (function(){ const d = new Date(Number.isFinite(Number(movie.createdAt)) ? Number(movie.createdAt) : movie.createdAt); return movie.createdAt && !isNaN(d) ? d.toISOString() : undefined; })(), "embedUrl": "https://adultmovie.top/embed?id=" + encodeURIComponent(movie.id), "url": canonical, "isFamilyFriendly": false, "interactionStatistic": { "@type": "InteractionCounter", "interactionType": { "@type": "WatchAction" }, "userInteractionCount": Number(movie.views) || 0 } };
+  const seoHead = `<title>${escMeta(title)} - Free HD Video | AdultMovie</title>
 <meta name="description" content="${escMeta(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="${escMeta(canonical)}">
@@ -528,7 +536,8 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="ad" id="adBox"></div>
 <div class="ad" id="watchSponsorAd"></div>
 <div class="section-title">🎬 You May Also Like</div>
-<div class="related-grid" id="relatedGrid"></div>
+<div class="related-grid" id="relatedGrid">${seoRelated.slice(0, 16).map(m => `<a class="rcard" href="/watch?id=${encodeURIComponent(m.id)}"><div class="rthumb" style="background-image:url('${escHtml(String(m.thumbnail || "").replace(/'/g, "%27"))}')"></div><div class="rinfo"><h4>${escHtml(decodeEntities(m.title || ""))}</h4></div></a>`).join("")}</div>
+${seoTabs.length ? `<nav class="seo-cats" style="margin:10px 0 24px;display:flex;flex-wrap:wrap;gap:8px"><span style="color:#888;font-size:13px;align-self:center">Categories:</span>${seoTabs.map(t => `<a href="/tag/${tagSlug(t.label)}" style="color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:5px 12px;font-size:13px;text-decoration:none">${escHtml(t.label)}</a>`).join("")}</nav>` : ""}
 <div class="ad" id="watchFooterAd"></div>
 <div id="adFrameBottom" style="display:none;width:100%;height:1600px;position:relative;overflow:hidden;background:#f9f9f9;margin:30px 0 20px;border-radius:10px;"></div>
 </div>
@@ -1025,14 +1034,22 @@ async function sitemap(env) {
     return new Response("Sitemap backend unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
   const escXml = v => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-  const urls = ['<url><loc>https://adultmovie.top/</loc></url>'];
+  const urls = ['<url><loc>https://adultmovie.top/</loc><changefreq>daily</changefreq></url>'];
+  const tabs = await getTabs();
+  for (const t of tabs) urls.push("<url><loc>https://adultmovie.top/tag/" + tagSlug(t.label) + "</loc><changefreq>daily</changefreq></url>");
+  const dec = v => String(v || "").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10FFFF, Number(n)))).replace(/[\r\n\t]+/g, " ").trim();
   for (const m of list) {
     if (!m || !m.id) continue;
     const loc = "https://adultmovie.top/watch?id=" + encodeURIComponent(m.id);
     const lastmod = m.createdAt && Number.isFinite(Number(m.createdAt)) ? new Date(Number(m.createdAt)).toISOString() : "";
-    urls.push("<url><loc>" + escXml(loc) + "</loc>" + (lastmod ? "<lastmod>" + lastmod + "</lastmod>" : "") + "</url>");
+    let vid = "";
+    if (/^https:\/\//i.test(m.thumbnail || "")) {
+      const t = dec(m.title).slice(0, 100) || "Video";
+      vid = "<video:video><video:thumbnail_loc>" + escXml(m.thumbnail) + "</video:thumbnail_loc><video:title>" + escXml(t) + "</video:title><video:description>" + escXml("Watch " + t + " free in HD on AdultMovie.") + "</video:description><video:player_loc>" + escXml("https://adultmovie.top/embed?id=" + encodeURIComponent(m.id)) + "</video:player_loc>" + (lastmod ? "<video:publication_date>" + lastmod + "</video:publication_date>" : "") + (Number(m.views) > 0 ? "<video:view_count>" + Number(m.views) + "</video:view_count>" : "") + "<video:family_friendly>no</video:family_friendly></video:video>";
+    }
+    urls.push("<url><loc>" + escXml(loc) + "</loc>" + (lastmod ? "<lastmod>" + lastmod + "</lastmod>" : "") + vid + "</url>");
   }
-  return new Response('<?xml version="1.0" encoding="UTF-8"?>' + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join("") + '</urlset>', {
+  return new Response('<?xml version="1.0" encoding="UTF-8"?>' + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">' + urls.join("") + '</urlset>', {
     headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" }
   });
 }
@@ -1413,4 +1430,67 @@ function adminPage() {
   P.push('document.addEventListener("DOMContentLoaded",function(){var b=$("bulkImportBtn"),s=$("bulkStopBtn");if(b)b.onclick=bulkImportWatchUrls;if(s)s.onclick=function(){BULK_STOP=true;bulkLog("Stop হচ্ছে... (চলমানটা শেষ করে থামবে)","#ffb6b6")}});');
   P.push('<\/script></body></html>');
   return P.join("\n");
+}
+
+// ═══════════════════════════════════════════════════════════
+// SEO helpers: tabs, tag pages, embed player
+// ═══════════════════════════════════════════════════════════
+async function apiJson(path) {
+  const r = await fetch(API_BASE + path, { headers: { "Accept": "application/json" } });
+  if (!r.ok) throw new Error("API " + r.status);
+  return await r.json();
+}
+async function getTabs() {
+  try { const d = await apiJson("/api/tabs"); return (d.tabs || []).filter(t => t && t.label && t.search); } catch (e) { return []; }
+}
+function tagSlug(label) { return String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "videos"; }
+function escH(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+function decH(v) { return String(v || "").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10FFFF, Number(n)))); }
+
+async function tagPage(slug, page) {
+  const tabs = await getTabs();
+  const tab = tabs.find(t => tagSlug(t.label) === String(slug || "").toLowerCase());
+  if (!tab) return goHomePage(404);
+  page = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
+  let data = null;
+  try { data = await apiJson("/api/movies?page=" + page + "&search=" + encodeURIComponent(tab.search)); } catch (e) {}
+  if (!data) return new Response("Temporarily unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": "120", "Cache-Control": "no-store" } });
+  const items = data.items || [];
+  const totalPages = Math.max(1, Number(data.totalPages || 1));
+  if (page > totalPages && page > 1) return goHomePage(404);
+  const label = tab.label;
+  const base = "https://adultmovie.top/tag/" + tagSlug(label);
+  const canonical = page > 1 ? base + "?page=" + page : base;
+  const titleTxt = label + " Videos" + (page > 1 ? " - Page " + page : "") + " - Free HD | AdultMovie";
+  const descTxt = "Watch " + (Number(data.total) || items.length) + " free " + label + " videos in HD on AdultMovie. New " + label + " videos added daily" + (items[0] ? ", including " + items.slice(0, 3).map(m => decH(m.title)).join(", ") : "") + ".";
+  const cards = items.map(m => '<a class="card" href="/watch?id=' + encodeURIComponent(m.id) + '"><div class="th" style="background-image:url(\'' + escH(String(m.thumbnail || "").replace(/'/g, "%27")) + '\')"></div><h2>' + escH(decH(m.title)) + '</h2><div class="v">👁 ' + escH(Number(m.views) || 0) + '</div></a>').join("");
+  let pager = "";
+  if (totalPages > 1) {
+    const link = n => '<a href="' + (n > 1 ? "/tag/" + tagSlug(label) + "?page=" + n : "/tag/" + tagSlug(label)) + '"' + (n === page ? ' class="on"' : "") + ">" + n + "</a>";
+    const from = Math.max(1, page - 2), to = Math.min(totalPages, page + 2);
+    if (page > 1) pager += '<a href="' + (page - 1 > 1 ? "?page=" + (page - 1) : "/tag/" + tagSlug(label)) + '" rel="prev">Prev</a>';
+    if (from > 1) pager += link(1) + (from > 2 ? "<span>…</span>" : "");
+    for (let n = from; n <= to; n++) pager += link(n);
+    if (to < totalPages) pager += (to < totalPages - 1 ? "<span>…</span>" : "") + link(totalPages);
+    if (page < totalPages) pager += '<a href="?page=' + (page + 1) + '" rel="next">Next</a>';
+  }
+  const cats = tabs.map(t => '<a href="/tag/' + tagSlug(t.label) + '"' + (t === tab ? ' class="on"' : "") + ">" + escH(t.label) + "</a>").join("");
+  const ld = { "@context": "https://schema.org", "@type": "CollectionPage", "name": label + " Videos", "url": canonical, "description": descTxt, "mainEntity": { "@type": "ItemList", "itemListElement": items.map((m, i) => ({ "@type": "ListItem", "position": i + 1, "url": "https://adultmovie.top/watch?id=" + encodeURIComponent(m.id), "name": decH(m.title) })) } };
+  const out = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>' + escH(titleTxt) + '</title><meta name="description" content="' + escH(descTxt.slice(0, 300)) + '"><meta name="robots" content="index,follow,max-image-preview:large"><meta name="rating" content="adult"><link rel="canonical" href="' + escH(canonical) + '">'
+    + '<meta property="og:title" content="' + escH(titleTxt) + '"><meta property="og:description" content="' + escH(descTxt.slice(0, 300)) + '"><meta property="og:url" content="' + escH(canonical) + '">' + (items[0] && items[0].thumbnail ? '<meta property="og:image" content="' + escH(items[0].thumbnail) + '">' : "")
+    + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, "\\u003c") + '</script>'
+    + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee}header{background:#1a1a1a;padding:12px 16px;border-bottom:2px solid #ff0040}header a{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none}.wrap{max-width:1200px;margin:0 auto;padding:16px}h1{font-size:22px;margin:6px 0 8px}.intro{color:#aaa;font-size:14px;line-height:1.6;margin-bottom:14px}.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.cats a,.pg a,.pg span{color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:6px 13px;font-size:13px;text-decoration:none}.cats a.on,.pg a.on{background:#ff0040;border-color:#ff0040;color:#fff}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{background:#1c1c1c;border-radius:8px;overflow:hidden;color:#eee;text-decoration:none;display:block}.th{aspect-ratio:16/9;background:#333 center/cover no-repeat}.card h2{font-size:14px;font-weight:600;line-height:1.4;padding:8px 10px 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.v{font-size:12px;color:#888;padding:0 10px 10px}.pg{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:22px 0}@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body>'
+    + '<header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + escH(label) + ' Videos' + (page > 1 ? " - Page " + page : "") + '</h1><p class="intro">' + escH(descTxt) + '</p><nav class="cats"><a href="/">All</a>' + cats + '</nav><div class="grid">' + cards + '</div><nav class="pg">' + pager + '</nav></div></body></html>';
+  return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" } });
+}
+
+async function embedPage(id) {
+  let movie = null;
+  if (id) { try { const d = await apiJson("/api/movie?id=" + encodeURIComponent(id)); movie = d && d.movie; } catch (e) {} }
+  if (!movie) return goHomePage(404);
+  const t = decH(movie.title || "Video");
+  const src = API_BASE + "/api/stream?id=" + encodeURIComponent(movie.id) + "&quality=hd";
+  const out = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escH(t) + ' | AdultMovie</title><link rel="canonical" href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '"><style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain}a{position:fixed;left:8px;bottom:8px;color:#ff315f;font:600 12px system-ui;text-decoration:none}</style></head><body><video controls playsinline preload="metadata" poster="' + escH(movie.thumbnail || "") + '" src="' + escH(src) + '"></video><a href="https://adultmovie.top/watch?id=' + encodeURIComponent(movie.id) + '" target="_top">AdultMovie.top</a></body></html>';
+  return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
 }
