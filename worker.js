@@ -52,6 +52,8 @@ export default {
     if (p.startsWith("/thumb/")) return thumbProxy(request, p);
     if (p === "/yandex_106836d7b53e76eb.html") return html('<html> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> </head> <body>Verification: 106836d7b53e76eb</body> </html>');
     if (p === "/site/partners") return partnersApi(request, env);
+    if (p === "/dmca" || p === "/dmca/") return legalPage("dmca");
+    if (p === "/2257" || p === "/2257/") return legalPage("2257");
     if (p === "/partners" || p === "/partners/") return withPartners(html(partnersPage()), env);
     if (p === "/") return withPartners(html(homePage()), env);
     if (p === "/admin") return html(adminPage());
@@ -1531,7 +1533,7 @@ async function embedPage(id) {
 }
 
 // ═══ Partners (editable from Admin > Partners, saved in KV "partners_links") ═══
-const DEFAULT_PARTNERS = [{"name": "PornRanked", "url": "https://pornranked.com"}, {"name": "LindyList", "url": "https://www.lindylist.org"}, {"name": "Love8", "url": "https://love8.me"}, {"name": "PrnSites", "url": "https://prnsites.com"}, {"name": "AdultList", "url": "https://adultlist.net"}, {"name": "18.Network", "url": "https://www.18.network"}, {"name": "PornFreeSites", "url": "https://www.pornfreesites.com"}, {"name": "The Porn Map", "url": "https://thepornmap.com"}, {"name": "NakedSites", "url": "https://nakedsites.com"}, {"name": "ZoneAdulte", "url": "https://zoneadulte.com"}];
+const DEFAULT_PARTNERS = [{"name": "PornRanked", "url": "https://pornranked.com"}, {"name": "LindyList", "url": "https://www.lindylist.org"}, {"name": "Love8", "url": "https://love8.me"}, {"name": "PrnSites", "url": "https://prnsites.com"}, {"name": "AdultList", "url": "https://adultlist.net"}, {"name": "18.Network", "url": "https://www.18.network/sites/free-tubes/"}, {"name": "PornFreeSites", "url": "https://www.pornfreesites.com"}, {"name": "The Porn Map", "url": "https://thepornmap.com"}, {"name": "NakedSites", "url": "https://nakedsites.com"}, {"name": "ZoneAdulte", "url": "https://zoneadulte.com"}];
 let PARTNERS_CACHE = null, PARTNERS_AT = 0;
 async function getPartners(env) {
   if (PARTNERS_CACHE && Date.now() - PARTNERS_AT < 60000) return PARTNERS_CACHE;
@@ -1546,10 +1548,21 @@ function cleanPartners(arr) {
     .filter(x => x.name && /^https?:\/\/[^\s"'<>]+$/i.test(x.url)).slice(0, 100);
 }
 function escP(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+const LEGAL_FOOTER = '<div id="legalFooter" style="text-align:center;font-size:12px;color:#888;padding:0 10px 70px;line-height:1.9"><a href="/dmca" style="color:#bbb">DMCA</a> &middot; <a href="/2257" style="color:#bbb">18 U.S.C. 2257</a> &middot; <a href="/partners" style="color:#bbb">Partners</a> &middot; 18+ only</div>';
+function legalPage(kind) {
+  const isD = kind === "dmca";
+  const title = isD ? "DMCA Policy" : "18 U.S.C. 2257 Statement";
+  const desc = isD ? "How to report copyrighted content on AdultMovie.top and get it removed." : "18 U.S.C. 2257 record-keeping compliance statement for AdultMovie.top.";
+  const body = isD
+    ? '<p>AdultMovie.top respects the rights of copyright owners. We do not host video files on our servers; videos are embedded or linked from third-party websites.</p><p>If you believe a video listed on AdultMovie.top infringes your copyright, send a notice to <a href="mailto:itsmkn9847@gmail.com">itsmkn9847@gmail.com</a> with:</p><ul><li>The exact AdultMovie.top page URL(s) of the content.</li><li>Proof that you own the copyright or are authorized to act for the owner.</li><li>Your name, email address and a statement that the information is accurate.</li><li>A statement that you have a good-faith belief the use is not authorized.</li></ul><p>Valid requests are reviewed and the listing is removed, usually within 48 hours. You should also contact the original host of the file.</p>'
+    : '<p>AdultMovie.top is not a producer (primary or secondary) of any of the visual content shown on this website, as defined in 18 U.S.C. 2257 and 28 C.F.R. 75.</p><p>All videos are embedded or linked from third-party websites. The records required by 18 U.S.C. 2257 for that content are kept by the original producers and hosts of the content.</p><p>All persons appearing in content on this site were 18 years of age or older at the time it was created. AdultMovie.top has zero tolerance for illegal content. To report any content, email <a href="mailto:itsmkn9847@gmail.com">itsmkn9847@gmail.com</a> and it will be removed after review.</p>';
+  const page = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + ' | AdultMovie</title><meta name="description" content="' + desc + '"><meta name="robots" content="index,follow"><meta name="rating" content="adult"><link rel="canonical" href="https://adultmovie.top/' + (isD ? "dmca" : "2257") + '"><style>body{background:#0f0f0f;color:#ddd;font-family:Arial,sans-serif;margin:0}header{padding:14px 18px;background:#181818}header a{color:#ff0040;font-weight:700;text-decoration:none;font-size:20px}.wrap{max-width:800px;margin:0 auto;padding:20px;line-height:1.6}a{color:#4fc3f7}</style></head><body><header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + title + '</h1>' + body + '<p><a href="/">Back to home</a></p></div>' + LEGAL_FOOTER + '</body></html>';
+  return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
+}
 function partnersFooterHtml(list) {
-  if (!list.length) return "";
+  if (!list.length) return LEGAL_FOOTER;
   const links = list.map(x => '<a href="' + escP(x.url) + '" target="_blank" style="color:#bbb">' + escP(x.name) + '</a>').join(" &middot; ");
-  return '<div id="partnersFooter" style="text-align:center;font-size:12px;color:#888;padding:18px 10px 70px;line-height:1.9">Partners: ' + links + ' &middot; <a href="/partners" style="color:#bbb">All partners</a></div>';
+  return '<div id="partnersFooter" style="text-align:center;font-size:12px;color:#888;padding:18px 10px 70px;line-height:1.9">Partners: ' + links + ' &middot; <a href="/partners" style="color:#bbb">All partners</a></div>' + LEGAL_FOOTER;
 }
 async function withPartners(resp, env) {
   try {
@@ -1581,5 +1594,5 @@ async function partnersApi(request, env) {
   return new Response(JSON.stringify({ success: true, partners: list }), { headers: cors });
 }
 function partnersPage() {
-  return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Partners | AdultMovie</title><meta name="description" content="Partner sites and adult directories that list AdultMovie.top."><meta name="robots" content="index,follow"><link rel="canonical" href="https://adultmovie.top/partners"><style>body{background:#0f0f0f;color:#ddd;font-family:Arial,sans-serif;margin:0}header{padding:14px 18px;background:#181818}header a{color:#ff0040;font-weight:700;text-decoration:none;font-size:20px}.wrap{max-width:800px;margin:0 auto;padding:20px}a{color:#4fc3f7}li{margin:8px 0}</style></head><body><header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>Our Partners</h1><p>Trusted adult directories and partner sites.</p><ul><!--PARTNERS_LIST--></ul><p><a href="/">&larr; Back to videos</a></p></div></body></html>';
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Partners | AdultMovie</title><meta name="description" content="Partner sites and adult directories that list AdultMovie.top."><meta name="robots" content="index,follow"><link rel="canonical" href="https://adultmovie.top/partners"><style>body{background:#0f0f0f;color:#ddd;font-family:Arial,sans-serif;margin:0}header{padding:14px 18px;background:#181818}header a{color:#ff0040;font-weight:700;text-decoration:none;font-size:20px}.wrap{max-width:800px;margin:0 auto;padding:20px}a{color:#4fc3f7}li{margin:8px 0}</style></head><body><header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>Our Partners</h1><p>Trusted adult directories and partner sites.</p><ul><!--PARTNERS_LIST--></ul><p><a href="/">&larr; Back to videos</a></p></div>' + LEGAL_FOOTER + '</body></html>';
 }
