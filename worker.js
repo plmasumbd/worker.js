@@ -38,6 +38,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.pathname;
+    if (url.protocol === "http:" && !p.startsWith("/api/")) { url.protocol = "https:"; return Response.redirect(url.toString(), 301); }
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-Admin-Password", "Access-Control-Max-Age": "86400" } });
@@ -56,6 +57,8 @@ export default {
     if (p === "/site/partners") return partnersApi(request, env);
     if (p === "/dmca" || p === "/dmca/") return legalPage("dmca");
     if (p === "/2257" || p === "/2257/") return legalPage("2257");
+    if (p === "/privacy" || p === "/privacy/") return legalPage("privacy");
+    if (p === "/terms" || p === "/terms/") return legalPage("terms");
     if (p === "/partners" || p === "/partners/") return withPartners(html(partnersPage()), env);
     if (p === "/") return withPartners(html(homePage()), env);
     if (p === "/admin") return html(adminPage());
@@ -101,12 +104,12 @@ function html(s) { return new Response(s, { headers: { "Content-Type": "text/htm
 // 🏠 Home Page — with 5s Hover Preview
 // ═══════════════════════════════════════════════════════════
 function homePage() {
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AdultMovie - Browse Videos</title>
-<meta name="description" content="Browse videos on AdultMovie. Explore video titles and discover related content.">
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AdultMovie - Free HD Adult Videos &amp; Porn Tube, Updated Daily</title>
+<meta name="description" content="Watch free HD adult videos on AdultMovie. Thousands of porn clips in Anal, Big Ass, Boobs, Pussy and Tits categories, no signup, new uploads daily. 18+ only.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="https://adultmovie.top/"><meta name="yandex-verification" content="106836d7b53e76eb" /><meta name="rating" content="RTA-5042-1996-1400-1577-RTA">
 <meta property="og:type" content="website"><meta property="og:site_name" content="AdultMovie">
-<meta property="og:title" content="AdultMovie - Browse Videos"><meta property="og:description" content="Browse videos and discover related content on AdultMovie."><meta property="og:url" content="https://adultmovie.top/">
+<meta property="og:title" content="AdultMovie - Free HD Adult Videos &amp; Porn Tube, Updated Daily"><meta property="og:description" content="Watch free HD adult videos on AdultMovie. Thousands of porn clips in Anal, Big Ass, Boobs, Pussy and Tits categories, no signup, new uploads daily. 18+ only."><meta property="og:url" content="https://adultmovie.top/">
 <meta name="twitter:card" content="summary">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee;min-height:100vh}
@@ -495,12 +498,20 @@ async function watchPage(id, env) {
   const rawDescription = decodeEntities(movie.description || movie.summary || movie.plot || "").replace(/[\r\n\t]+/g, " ").trim();
   const relTitles = seoRelated.slice(0, 3).map(m => decodeEntities(m.title || "").trim()).filter(Boolean);
   const viewsTxt = Number(movie.views) > 0 ? " " + Number(movie.views).toLocaleString("en-US") + " views." : "";
-  const description = (rawDescription || ("Watch " + title + " free in HD on AdultMovie. Stream the full " + title + " video online, no signup." + viewsTxt + (relTitles.length ? " Similar videos: " + relTitles.join(", ") + "." : ""))).slice(0, 300);
   const escMeta = escHtml;
   const seoW = seoWatchText(movie, title, seoTabs, seoRelated);
+  // Unique SEO title + description per video (short titles get their category added).
+  const seoWords = " " + title.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
+  const seoAny = seoTabs.find(t => String(t.search || "").toLowerCase().split(/[^a-z0-9]+/).some(w => w.length > 2 && seoWords.indexOf(" " + w + " ") >= 0));
+  const seoCat = (seoW.tabs && seoW.tabs[0] && seoW.tabs[0].label) || (seoAny && seoAny.label) || "";
+  const seoH = seoHash(movie.id);
+  const pageTitle = title.length >= 45 ? title + " | AdultMovie"
+    : title.length >= 25 ? title + " - " + (seoCat ? seoCat + " " : "") + "HD Video | AdultMovie"
+    : title + " - " + seoPick(["Free " + (seoCat || "Adult") + " Sex Video in HD", (seoCat || "Adult") + " Porn Video, Free HD Stream", "Watch Free " + (seoCat || "Adult") + " HD Porn"], seoH, 5) + " | AdultMovie";
+  const description = (rawDescription || seoW.text.split(". ").slice(0, 2).join(". ").replace(/\.?$/, ".").replace(/\ba adult\b/g, "an adult")).replace(/\s+/g, " ").trim().slice(0, 300);
   const thumb = /^https:\/\//i.test(movie.thumbnail || "") ? selfThumb(movie.thumbnail) : "";
   const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": (function(){ const d = new Date(Number.isFinite(Number(movie.createdAt)) ? Number(movie.createdAt) : movie.createdAt); return movie.createdAt && !isNaN(d) ? d.toISOString() : undefined; })(), "embedUrl": "https://adultmovie.top/embed?id=" + encodeURIComponent(movie.id), "url": canonical, "isFamilyFriendly": false, "interactionStatistic": { "@type": "InteractionCounter", "interactionType": { "@type": "WatchAction" }, "userInteractionCount": Number(movie.views) || 0 } };
-  const seoHead = `<title>${escMeta(title)} - Free HD Video | AdultMovie</title>
+  const seoHead = `<title>${escMeta(pageTitle)}</title>
 <meta name="description" content="${escMeta(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large"><meta name="rating" content="RTA-5042-1996-1400-1577-RTA">
 <link rel="canonical" href="${escMeta(canonical)}">
@@ -1077,7 +1088,7 @@ async function sitemapPages() {
   const urls = ['<url><loc>https://adultmovie.top/</loc><changefreq>daily</changefreq></url>'];
   const tabs = await getTabs();
   for (const t of tabs) urls.push("<url><loc>https://adultmovie.top/tag/" + tagSlug(t.label) + "</loc><changefreq>daily</changefreq></url>");
-  for (const x of ["partners", "dmca", "2257"]) urls.push("<url><loc>https://adultmovie.top/" + x + "</loc></url>");
+  for (const x of ["partners", "dmca", "2257", "privacy", "terms"]) urls.push("<url><loc>https://adultmovie.top/" + x + "</loc></url>");
   return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join("") + '</urlset>', { headers: SM_HEAD });
 }
 async function sitemap(env, chunk) {
@@ -1530,7 +1541,7 @@ async function tagPage(slug, page) {
   const canonical = page > 1 ? base + "?page=" + page : base;
   const titleTxt = label + " Videos" + (page > 1 ? " - Page " + page : "") + " - Free HD | AdultMovie";
   const descTxt = "Watch " + (Number(data.total) || items.length) + " free " + label + " videos in HD on AdultMovie. New " + label + " videos added daily" + (items[0] ? ", including " + items.slice(0, 3).map(m => decH(m.title)).join(", ") : "") + ".";
-  const cards = items.map(m => '<a class="card" href="/watch?id=' + encodeURIComponent(m.id) + '"><div class="th" style="background-image:url(\'' + escH(String(m.thumbnail || "").replace(/'/g, "%27")) + '\')"></div><h2>' + escH(decH(m.title)) + '</h2><div class="v">👁 ' + escH(Number(m.views) || 0) + '</div></a>').join("");
+  const cards = items.map(m => '<a class="card" href="/watch?id=' + encodeURIComponent(m.id) + '"><div class="th"><img src="' + escH(String(m.thumbnail || "")) + '" alt="' + escH(decH(m.title)) + '" loading="lazy" width="320" height="180"></div><h2>' + escH(decH(m.title)) + '</h2><div class="v">👁 ' + escH(Number(m.views) || 0) + '</div></a>').join("");
   let pager = "";
   if (totalPages > 1) {
     const link = n => '<a href="' + (n > 1 ? "/tag/" + tagSlug(label) + "?page=" + n : "/tag/" + tagSlug(label)) + '"' + (n === page ? ' class="on"' : "") + ">" + n + "</a>";
@@ -1547,7 +1558,7 @@ async function tagPage(slug, page) {
     + '<title>' + escH(titleTxt) + '</title><meta name="description" content="' + escH(descTxt.slice(0, 300)) + '"><meta name="robots" content="index,follow,max-image-preview:large"><meta name="rating" content="adult"><meta name="rating" content="RTA-5042-1996-1400-1577-RTA"><link rel="canonical" href="' + escH(canonical) + '">'
     + '<meta property="og:title" content="' + escH(titleTxt) + '"><meta property="og:description" content="' + escH(descTxt.slice(0, 300)) + '"><meta property="og:url" content="' + escH(canonical) + '">' + (items[0] && items[0].thumbnail ? '<meta property="og:image" content="' + escH(selfThumb(items[0].thumbnail)) + '">' : "")
     + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, "\\u003c") + '</script>'
-    + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee}header{background:#1a1a1a;padding:12px 16px;border-bottom:2px solid #ff0040}header a{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none}.wrap{max-width:1200px;margin:0 auto;padding:16px}h1{font-size:22px;margin:6px 0 8px}.intro{color:#aaa;font-size:14px;line-height:1.6;margin-bottom:14px}.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.cats a,.pg a,.pg span{color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:6px 13px;font-size:13px;text-decoration:none}.cats a.on,.pg a.on{background:#ff0040;border-color:#ff0040;color:#fff}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{background:#1c1c1c;border-radius:8px;overflow:hidden;color:#eee;text-decoration:none;display:block}.th{aspect-ratio:16/9;background:#333 center/cover no-repeat}.card h2{font-size:14px;font-weight:600;line-height:1.4;padding:8px 10px 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.v{font-size:12px;color:#888;padding:0 10px 10px}.pg{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:22px 0}@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body><script>' + PX_JS + '</script>'
+    + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#0f0f0f;color:#eee}header{background:#1a1a1a;padding:12px 16px;border-bottom:2px solid #ff0040}header a{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none}.wrap{max-width:1200px;margin:0 auto;padding:16px}h1{font-size:22px;margin:6px 0 8px}.intro{color:#aaa;font-size:14px;line-height:1.6;margin-bottom:14px}.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.cats a,.pg a,.pg span{color:#ddd;background:#222;border:1px solid #333;border-radius:16px;padding:6px 13px;font-size:13px;text-decoration:none}.cats a.on,.pg a.on{background:#ff0040;border-color:#ff0040;color:#fff}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.card{background:#1c1c1c;border-radius:8px;overflow:hidden;color:#eee;text-decoration:none;display:block}.th{aspect-ratio:16/9;background:#333;overflow:hidden}.th img{width:100%;height:100%;object-fit:cover;display:block}.card h2{font-size:14px;font-weight:600;line-height:1.4;padding:8px 10px 2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.v{font-size:12px;color:#888;padding:0 10px 10px}.pg{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:22px 0}@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body><script>' + PX_JS + '</script>'
     + '<header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + escH(label) + ' Videos' + (page > 1 ? " - Page " + page : "") + '</h1><p class="intro">' + escH(page > 1 ? descTxt : seoTagText(label, data.total, items, tabs)) + '</p><nav class="cats"><a href="/">All</a>' + cats + '</nav><div class="grid">' + cards + '</div><nav class="pg">' + pager + '</nav></div><!--PARTNERS--></body></html>';
   return new Response(out, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" } });
 }
@@ -1578,8 +1589,9 @@ function cleanPartners(arr) {
     .filter(x => x.name && /^https?:\/\/[^\s"'<>]+$/i.test(x.url)).slice(0, 100);
 }
 function escP(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-const LEGAL_FOOTER = '<div id="legalFooter" style="text-align:center;font-size:12px;color:#888;padding:0 10px 70px;line-height:1.9"><a href="/dmca" style="color:#bbb">DMCA</a> &middot; <a href="/2257" style="color:#bbb">18 U.S.C. 2257</a> &middot; <a href="/partners" style="color:#bbb">Partners</a> &middot; 18+ only</div>';
+const LEGAL_FOOTER = '<div id="legalFooter" style="text-align:center;font-size:12px;color:#888;padding:0 10px 70px;line-height:1.9"><a href="/dmca" style="color:#bbb">DMCA</a> &middot; <a href="/2257" style="color:#bbb">18 U.S.C. 2257</a> &middot; <a href="/privacy" style="color:#bbb">Privacy</a> &middot; <a href="/terms" style="color:#bbb">Terms</a> &middot; <a href="/partners" style="color:#bbb">Partners</a> &middot; 18+ only</div>';
 function legalPage(kind) {
+  if (kind === "privacy" || kind === "terms") return legalPage2(kind);
   const isD = kind === "dmca";
   const title = isD ? "DMCA Policy" : "18 U.S.C. 2257 Statement";
   const desc = isD ? "How to report copyrighted content on AdultMovie.top and get it removed." : "18 U.S.C. 2257 record-keeping compliance statement for AdultMovie.top.";
@@ -1587,6 +1599,17 @@ function legalPage(kind) {
     ? '<p>AdultMovie.top respects the rights of copyright owners. We do not host video files on our servers; videos are embedded or linked from third-party websites.</p><p>If you believe a video listed on AdultMovie.top infringes your copyright, send a notice to <a href="mailto:itsmkn9847@gmail.com">itsmkn9847@gmail.com</a> with:</p><ul><li>The exact AdultMovie.top page URL(s) of the content.</li><li>Proof that you own the copyright or are authorized to act for the owner.</li><li>Your name, email address and a statement that the information is accurate.</li><li>A statement that you have a good-faith belief the use is not authorized.</li></ul><p>Valid requests are reviewed and the listing is removed, usually within 48 hours. You should also contact the original host of the file.</p>'
     : '<p>AdultMovie.top is not a producer (primary or secondary) of any of the visual content shown on this website, as defined in 18 U.S.C. 2257 and 28 C.F.R. 75.</p><p>All videos are embedded or linked from third-party websites. The records required by 18 U.S.C. 2257 for that content are kept by the original producers and hosts of the content.</p><p>All persons appearing in content on this site were 18 years of age or older at the time it was created. AdultMovie.top has zero tolerance for illegal content. To report any content, email <a href="mailto:itsmkn9847@gmail.com">itsmkn9847@gmail.com</a> and it will be removed after review.</p>';
   const page = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + ' | AdultMovie</title><meta name="description" content="' + desc + '"><meta name="robots" content="index,follow"><meta name="rating" content="adult"><meta name="rating" content="RTA-5042-1996-1400-1577-RTA"><link rel="canonical" href="https://adultmovie.top/' + (isD ? "dmca" : "2257") + '"><style>body{background:#0f0f0f;color:#ddd;font-family:Arial,sans-serif;margin:0}header{padding:14px 18px;background:#181818}header a{color:#ff0040;font-weight:700;text-decoration:none;font-size:20px}.wrap{max-width:800px;margin:0 auto;padding:20px;line-height:1.6}a{color:#4fc3f7}</style></head><body><header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + title + '</h1>' + body + '<p><a href="/">Back to home</a></p></div>' + LEGAL_FOOTER + '</body></html>';
+  return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
+}
+function legalPage2(kind) {
+  const isP = kind === "privacy";
+  const title = isP ? "Privacy Policy" : "Terms of Use";
+  const desc = isP ? "How AdultMovie.top handles visitor data, cookies and third-party ads." : "Terms of use for AdultMovie.top, a free adult video site for adults 18+ only.";
+  const mail = '<a href="mailto:itsmkn9847@gmail.com">itsmkn9847@gmail.com</a>';
+  const body = isP
+    ? '<p>Last updated: December 22, 2026.</p><p>AdultMovie.top does not require registration and does not ask visitors for names, emails or payment details.</p><h2>Data we collect</h2><p>Like most websites, our hosting provider (Cloudflare) and server may log basic technical data such as IP address, browser type, pages visited and time of visit. This is used only to run, secure and improve the site and to count video views.</p><h2>Cookies and local storage</h2><p>The site stores small settings in your browser (for example video quality and age confirmation). Third-party advertising partners shown on the site may set their own cookies under their own privacy policies.</p><h2>Third-party content</h2><p>Videos and thumbnails are embedded or linked from third-party websites. When they load, those sites may receive your IP address and browser data.</p><h2>Children</h2><p>This site is for adults 18+ only. We do not knowingly collect any data from minors.</p><h2>Contact</h2><p>For privacy questions or removal requests, email ' + mail + '.</p>'
+    : '<p>Last updated: December 22, 2026.</p><h2>Adults only</h2><p>AdultMovie.top contains sexually explicit material. You may use this site only if you are at least 18 years old (or the age of majority where you live) and viewing such material is legal where you are.</p><h2>Content</h2><p>AdultMovie.top does not produce or host the videos. All videos are embedded or linked from third-party websites, and all performers were 18 or older at the time of production (see our <a href="/2257">2257 statement</a>).</p><h2>Acceptable use</h2><p>Do not copy, scrape or misuse the site, and do not use it for any illegal purpose. We may remove content or block access at any time.</p><h2>Copyright</h2><p>Copyright owners can request removal through our <a href="/dmca">DMCA policy</a>.</p><h2>No warranty</h2><p>The site is provided as is, without warranties. We are not responsible for third-party sites, ads or content linked from AdultMovie.top.</p><h2>Contact</h2><p>Questions: ' + mail + '.</p>';
+  const page = '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + ' | AdultMovie</title><meta name="description" content="' + desc + '"><meta name="robots" content="index,follow"><meta name="rating" content="adult"><meta name="rating" content="RTA-5042-1996-1400-1577-RTA"><link rel="canonical" href="https://adultmovie.top/' + kind + '"><style>body{background:#0f0f0f;color:#ddd;font-family:Arial,sans-serif;margin:0}header{padding:14px 18px;background:#181818}header a{color:#ff0040;font-weight:700;text-decoration:none;font-size:20px}.wrap{max-width:800px;margin:0 auto;padding:20px;line-height:1.6}h2{font-size:17px;margin:18px 0 6px}a{color:#4fc3f7}</style></head><body><header><a href="/">AdultMovie.top</a></header><div class="wrap"><h1>' + title + '</h1>' + body + '<p><a href="/">Back to home</a></p></div>' + LEGAL_FOOTER + '</body></html>';
   return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
 }
 function partnersFooterHtml(list) {
