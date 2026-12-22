@@ -279,38 +279,56 @@ async function load(p){
       a.innerHTML='<div class="thumb" style="'+s+'">'+badge+'<div class="views-badge">👁 '+fmt(v)+'</div><div class="play">▶</div></div><div class="info"><h3>'+esc(m.title)+'</h3></div>';
       a.onclick=function(){location.href="/watch?id="+m.id};
 
-      // ✅ 5s HOVER PREVIEW
-      var previewVideo=null,previewTimer=null,hovered=false;
-      function startPreview(){
-        if(previewVideo||!m.previewUrl)return;
-        var thumb=a.querySelector(".thumb");
-        if(!thumb)return;
-        previewVideo=document.createElement("video");
-        previewVideo.className="preview-video";
-        previewVideo.src=m.previewUrl;
-        previewVideo.muted=true;
-        previewVideo.loop=true;
-        previewVideo.playsInline=true;
-        previewVideo.preload="auto";
-        previewVideo.addEventListener("loadeddata",function(){if(previewVideo)previewVideo.classList.add("active")});
-        previewVideo.addEventListener("error",function(){if(previewVideo){previewVideo.remove();previewVideo=null}});
-        thumb.appendChild(previewVideo);
-        previewVideo.play().catch(function(){});
-      }
-      function stopPreview(){
-        if(previewTimer){clearTimeout(previewTimer);previewTimer=null}
+      // ✅ 5s HOVER PREVIEW (retry + proxy fallback, mobile tap reset)
+      var previewVideo=null,previewTimer=null,stopTimer=null,loadTimer=null,hovered=false,touchMode=false,pvTry=0;
+      function pvSrc(n){var u=m.previewUrl,PXB="https://cc.rexo.top/api/img?u=";if(n>=2&&u.indexOf(PXB)!==0&&u.indexOf("-cdn.com")>0)return PXB+encodeURIComponent(u);return u}
+      function killPv(){
+        if(loadTimer){clearTimeout(loadTimer);loadTimer=null}
         if(previewVideo){try{previewVideo.pause()}catch(e){};previewVideo.remove();previewVideo=null}
       }
+      function startPreview(){
+        if(previewVideo||!m.previewUrl||!hovered)return;
+        var thumb=a.querySelector(".thumb");
+        if(!thumb)return;
+        var v=document.createElement("video");
+        previewVideo=v;
+        v.className="preview-video";
+        v.muted=true;
+        v.loop=true;
+        v.playsInline=true;
+        v.setAttribute("playsinline","");
+        v.preload="auto";
+        var ok=false;
+        function fail(){if(ok||previewVideo!==v)return;killPv();if(hovered&&pvTry<2){pvTry++;previewTimer=setTimeout(startPreview,700)}}
+        v.addEventListener("loadeddata",function(){
+          if(previewVideo!==v)return;ok=true;
+          if(loadTimer){clearTimeout(loadTimer);loadTimer=null}
+          v.classList.add("active");
+          if(touchMode){if(stopTimer)clearTimeout(stopTimer);stopTimer=setTimeout(stopPreview,5000)}
+        });
+        v.addEventListener("error",fail);
+        v.src=pvSrc(pvTry);
+        thumb.appendChild(v);
+        loadTimer=setTimeout(fail,8000);
+        var pp=v.play();if(pp&&pp.catch)pp.catch(function(){});
+      }
+      function stopPreview(){
+        hovered=false;touchMode=false;pvTry=0;
+        if(previewTimer){clearTimeout(previewTimer);previewTimer=null}
+        if(stopTimer){clearTimeout(stopTimer);stopTimer=null}
+        killPv();
+      }
       a.onmouseenter=function(){
-        if(hovered)return;hovered=true;
+        if(hovered)return;hovered=true;touchMode=false;pvTry=0;
         if(!m.contentUrl||(m.urlExpiry&&Date.now()>m.urlExpiry-120000)){silentScrape(m)}
         if(m.previewUrl){previewTimer=setTimeout(startPreview,400)}
       };
-      a.onmouseleave=function(){hovered=false;stopPreview()};
+      a.onmouseleave=function(){stopPreview()};
       a.ontouchstart=function(){
-        if(hovered)return;hovered=true;
+        if(hovered&&previewVideo)return;
+        stopPreview();hovered=true;touchMode=true;
         if(!m.contentUrl||(m.urlExpiry&&Date.now()>m.urlExpiry-120000)){silentScrape(m)}
-        if(m.previewUrl){startPreview();setTimeout(stopPreview,5000)}
+        if(m.previewUrl){startPreview();stopTimer=setTimeout(stopPreview,15000)}
       };
 
       g.appendChild(a);
