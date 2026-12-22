@@ -48,7 +48,9 @@ export default {
     if (p.startsWith("/api/")) return proxyApi(request, url);
 
     if (p === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://adultmovie.top/sitemap.xml\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
-    if (p === "/sitemap.xml") return sitemap(env);
+    if (p === "/sitemap.xml") return sitemapIndex();
+    if (p === "/sitemap-pages.xml") return sitemapPages();
+    { const sm = p.match(/^\/sitemap-(\d{1,3})\.xml$/); if (sm) return sitemap(env, Number(sm[1])); }
     if (p.startsWith("/thumb/")) return thumbProxy(request, p);
     if (p === "/yandex_106836d7b53e76eb.html") return html('<html> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> </head> <body>Verification: 106836d7b53e76eb</body> </html>');
     if (p === "/site/partners") return partnersApi(request, env);
@@ -1052,28 +1054,56 @@ loadBottomAdFrame();
   return new Response(page, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60", "X-Robots-Tag": "index, follow" } });
 }
 
-// XML sitemap for every published watch page
-async function sitemap(env) {
-  const list = [];
+// XML sitemaps. Cloudflare allows ~50 subrequests per request, so videos are split:
+// /sitemap.xml = index, /sitemap-pages.xml = home + tags, /sitemap-N.xml = SM_PAGES API pages each.
+const SM_PAGES = 40;
+const SM_HEAD = { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" };
+async function sitemapIndex() {
+  let totalPages = 1;
   try {
-    const first = await fetch(API_BASE + "/api/movies?page=1&noshuffle=1");
+    const r = await fetch(API_BASE + "/api/movies?page=1&noshuffle=1");
+    if (!r.ok) throw new Error("Backend returned " + r.status);
+    totalPages = Math.max(1, Number((await r.json()).totalPages || 1));
+  } catch (e) {
+    return new Response("Sitemap backend unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+  const now = new Date().toISOString();
+  const parts = ['<sitemap><loc>https://adultmovie.top/sitemap-pages.xml</loc><lastmod>' + now + '</lastmod></sitemap>'];
+  const chunks = Math.ceil(totalPages / SM_PAGES);
+  for (let i = 1; i <= chunks; i++) parts.push('<sitemap><loc>https://adultmovie.top/sitemap-' + i + '.xml</loc><lastmod>' + now + '</lastmod></sitemap>');
+  return new Response('<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + parts.join("") + '</sitemapindex>', { headers: SM_HEAD });
+}
+async function sitemapPages() {
+  const urls = ['<url><loc>https://adultmovie.top/</loc><changefreq>daily</changefreq></url>'];
+  const tabs = await getTabs();
+  for (const t of tabs) urls.push("<url><loc>https://adultmovie.top/tag/" + tagSlug(t.label) + "</loc><changefreq>daily</changefreq></url>");
+  for (const x of ["partners", "dmca", "2257"]) urls.push("<url><loc>https://adultmovie.top/" + x + "</loc></url>");
+  return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join("") + '</urlset>', { headers: SM_HEAD });
+}
+async function sitemap(env, chunk) {
+  const list = [];
+  const from = (chunk - 1) * SM_PAGES + 1, to = chunk * SM_PAGES;
+  try {
+    if (chunk < 1) throw new Error("bad chunk");
+    const first = await fetch(API_BASE + "/api/movies?page=" + from + "&noshuffle=1");
     if (!first.ok) throw new Error("Backend returned " + first.status);
     const firstData = await first.json();
-    list.push(...(cleanData(firstData).items || []));
     const totalPages = Math.max(1, Number(firstData.totalPages || 1));
-    for (let page = 2; page <= totalPages; page++) {
-      const response = await fetch(API_BASE + "/api/movies?page=" + page + "&noshuffle=1");
-      if (!response.ok) break;
-      const data = await response.json();
-      list.push(...(cleanData(data).items || []));
+    if (from > totalPages) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    list.push(...(cleanData(firstData).items || []));
+    for (let page = from + 1; page <= Math.min(to, totalPages); page++) {
+      try {
+        const response = await fetch(API_BASE + "/api/movies?page=" + page + "&noshuffle=1");
+        if (!response.ok) continue;
+        const data = await response.json();
+        list.push(...(cleanData(data).items || []));
+      } catch (e) {}
     }
   } catch (error) {
     return new Response("Sitemap backend unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
   const escXml = v => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-  const urls = ['<url><loc>https://adultmovie.top/</loc><changefreq>daily</changefreq></url>'];
-  const tabs = await getTabs();
-  for (const t of tabs) urls.push("<url><loc>https://adultmovie.top/tag/" + tagSlug(t.label) + "</loc><changefreq>daily</changefreq></url>");
+  const urls = [];
   const dec = v => String(v || "").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10FFFF, Number(n)))).replace(/[\r\n\t]+/g, " ").trim();
   for (const m of list) {
     if (!m || !m.id) continue;
