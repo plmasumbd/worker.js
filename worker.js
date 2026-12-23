@@ -526,9 +526,21 @@ async function watchPage(id, env) {
   const pageTitle = title.length >= 45 ? title + " | AdultMovie"
     : title.length >= 25 ? title + " - " + (seoCat ? seoCat + " " : "") + "HD Video | AdultMovie"
     : title + " - " + seoPick(["Free " + (seoCat || "Adult") + " Sex Video in HD", (seoCat || "Adult") + " Porn Video, Free HD Stream", "Watch Free " + (seoCat || "Adult") + " HD Porn"], seoH, 5) + " | AdultMovie";
-  const description = (rawDescription || seoW.text.split(". ").slice(0, 2).join(". ").replace(/\.?$/, ".").replace(/\ba adult\b/g, "an adult")).replace(/\s+/g, " ").trim().slice(0, 300);
+  const descBase = (rawDescription || seoW.text.split(". ").slice(0, 2).join(". ").replace(/\.?$/, ".").replace(/\ba adult\b/g, "an adult")).replace(/\s+/g, " ").trim();
+
+  // Video details (filled in the background by the backend enricher: duration, tags, uploader, rating).
+  const dSec = Number(movie.duration) || 0;
+  const dTxt = dSec > 0 ? (dSec >= 3600 ? Math.floor(dSec / 3600) + ":" + String(Math.floor(dSec % 3600 / 60)).padStart(2, "0") : Math.floor(dSec / 60)) + ":" + String(dSec % 60).padStart(2, "0") : "";
+  const dIso = dSec > 0 ? "PT" + Math.floor(dSec / 3600) + "H" + Math.floor(dSec % 3600 / 60) + "M" + (dSec % 60) + "S" : undefined;
+  const dTags = Array.isArray(movie.tags) ? movie.tags.map(t => String(t).trim()).filter(t => t && t.length <= 30).slice(0, 12) : [];
+  const dUp = String(movie.uploader || "").trim().slice(0, 60);
+  const dRate = Number(movie.rating) > 0 ? Math.min(100, Math.round(Number(movie.rating))) : 0;
+  const dTagNice = t => t.replace(/-/g, " ");
+  const dSentence = (dTxt || dTags.length) ? (dTxt ? "This video runs " + dTxt + (dTags.length ? " and is tagged " + dTags.slice(0, 4).map(dTagNice).join(", ") : "") : "Tagged " + dTags.slice(0, 4).map(dTagNice).join(", ")) + "." : "";
+  const detailsBox = (dTxt || dTags.length || dUp || dRate) ? `<div class="vdetails" style="margin-top:14px;background:#181818;border:1px solid #2a2a2a;border-radius:10px;padding:12px 14px;font-size:13px;color:#bbb;line-height:1.8"><h2 style="font-size:15px;color:#fff;margin-bottom:6px">Video details</h2>${dTxt ? `<div>⏱ Length: <b style="color:#eee">${dTxt}</b></div>` : ""}${dRate ? `<div>👍 Rating: <b style="color:#eee">${dRate}%</b></div>` : ""}${dUp ? `<div>🎬 Uploaded by: <b style="color:#eee">${escHtml(dUp)}</b></div>` : ""}${dTags.length ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">${dTags.map(t => `<a href="/?search=${encodeURIComponent(dTagNice(t))}" rel="nofollow" style="color:#ddd;background:#252525;border:1px solid #333;border-radius:14px;padding:3px 10px;text-decoration:none">#${escHtml(dTagNice(t))}</a>`).join("")}</div>` : ""}</div>` : "";
+  const description = (descBase + (dSentence && descBase.length < 230 ? " " + dSentence : "")).slice(0, 300);
   const thumb = /^https:\/\//i.test(movie.thumbnail || "") ? selfThumb(movie.thumbnail) : "";
-  const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": (function(){ const d = new Date(Number.isFinite(Number(movie.createdAt)) ? Number(movie.createdAt) : movie.createdAt); return movie.createdAt && !isNaN(d) ? d.toISOString() : undefined; })(), "embedUrl": "https://adultmovie.top/embed?id=" + encodeURIComponent(movie.id), "url": canonical, "isFamilyFriendly": false, "interactionStatistic": { "@type": "InteractionCounter", "interactionType": { "@type": "WatchAction" }, "userInteractionCount": Number(movie.views) || 0 } };
+  const videoSchema = { "@context": "https://schema.org", "@type": "VideoObject", "name": title, "description": description, "thumbnailUrl": thumb ? [thumb] : undefined, "uploadDate": (function(){ const d = new Date(Number.isFinite(Number(movie.createdAt)) ? Number(movie.createdAt) : movie.createdAt); return movie.createdAt && !isNaN(d) ? d.toISOString() : undefined; })(), "duration": dIso, "embedUrl": "https://adultmovie.top/embed?id=" + encodeURIComponent(movie.id), "url": canonical, "isFamilyFriendly": false, "interactionStatistic": { "@type": "InteractionCounter", "interactionType": { "@type": "WatchAction" }, "userInteractionCount": Number(movie.views) || 0 } };
   const seoHead = `<title>${escMeta(pageTitle)}</title>
 <meta name="description" content="${escMeta(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large"><meta name="rating" content="RTA-5042-1996-1400-1577-RTA">
@@ -595,7 +607,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="video-error" id="videoError"><h3>⚠️ Video Not Loading</h3><p>Try reloading or pick another video.</p><button onclick="location.reload()">🔄 Reload</button></div>
 </div>
 <h1 class="title" id="t">${escHtml(title)}</h1>
-<p class="seo-description">${escHtml(seoW.text)}</p>${seoW.tabs.length ? `<p class="seo-description">Tags: ${seoW.tabs.map(t => `<a href="/tag/${tagSlug(t.label)}" style="color:#ff6b8a">${escHtml(t.label)}</a>`).join(", ")}</p>` : ""}
+<p class="seo-description">${escHtml(seoW.text)}${dSentence ? " " + escHtml(dSentence) : ""}</p>${detailsBox}${seoW.tabs.length ? `<p class="seo-description">Tags: ${seoW.tabs.map(t => `<a href="/tag/${tagSlug(t.label)}" style="color:#ff6b8a">${escHtml(t.label)}</a>`).join(", ")}</p>` : ""}
 <div class="meta" id="metaBar"></div>
 <div id="watchTabs" class="htabs" style="margin-top:12px"></div>
 <div id="watchTopAd" style="height:0;margin:0;overflow:hidden"></div>
