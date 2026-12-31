@@ -594,6 +594,8 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 .quality-bar{position:absolute;right:12px;top:12px;z-index:30;display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.75);padding:7px 9px;border-radius:8px}
 .quality-bar select,.quality-bar button{background:#222;color:#fff;border:1px solid #555;border-radius:5px;padding:7px;font-size:12px}
 .quality-bar button{cursor:pointer}
+.dl-row{max-width:860px;margin:12px auto 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.dl-btn{background:#ff0040;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(255,0,64,.35)}.dl-btn:active{transform:scale(.97)}.dl-uhd{background:#222;border:1px solid #ff0040}.dl-note{color:#888;font-size:12px}
+.amp{position:absolute;inset:0;z-index:9;font-family:system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}.amp-tap{position:absolute;inset:0 0 64px 0}.amp-big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:0;background:rgba(255,0,64,.9);color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 20px rgba(0,0,0,.5)}.amp-bar{position:absolute;left:0;right:0;bottom:0;padding:22px 10px 6px;background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .25s}.amp-row{display:flex;align-items:center;gap:4px}.amp-sp{flex:1}.amp-btn{background:none;border:0;color:#fff;font-size:15px;font-weight:700;min-width:36px;height:36px;padding:0 6px;border-radius:6px;cursor:pointer}.amp-btn:hover{background:rgba(255,255,255,.12)}.amp-time{color:#ddd;font-size:12px;margin-left:4px;white-space:nowrap}.amp-seek{position:relative;height:18px;cursor:pointer;touch-action:none;margin:0 6px}.amp-seek:before,.amp-buf,.amp-prog{content:"";position:absolute;left:0;top:7px;height:4px;border-radius:2px}.amp-seek:before{right:0;background:rgba(255,255,255,.25)}.amp-buf{background:rgba(255,255,255,.45);width:0}.amp-prog{background:#ff0040;width:0}.amp-knob{position:absolute;top:3px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#ff0040;left:0;transform:scale(.8);transition:transform .15s}.amp-seek:hover .amp-knob,.amp-seek.drag .amp-knob{transform:scale(1.25)}.amp-tip{position:absolute;bottom:20px;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;display:none;white-space:nowrap}.amp-seek:hover .amp-tip,.amp-seek.drag .amp-tip{display:block}.amp-flash{position:absolute;top:50%;transform:translateY(-50%);color:#fff;background:rgba(0,0,0,.55);padding:10px 16px;border-radius:30px;font-weight:700;font-size:15px;opacity:0;pointer-events:none}.amp-l{left:12%}.amp-r{right:12%}.amp-flash.on{animation:ampf .6s ease}@keyframes ampf{0%{opacity:0}20%{opacity:1}100%{opacity:0}}.amp-msg{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.8);color:#fff;font-size:13px;padding:6px 12px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}.amp-msg.on{opacity:1}.amp-idle .amp-bar,.amp-idle .quality-bar{opacity:0;pointer-events:none}.amp-idle{cursor:none}.player-wrap:fullscreen,.player-wrap:-webkit-full-screen{max-width:none;border-radius:0;width:100%;height:100%;aspect-ratio:auto}@media (max-width:480px){.amp-btn{min-width:30px;font-size:13px;padding:0 4px}.amp-time{font-size:11px}#ampBack,#ampFwd{display:none}}
 </style></head><body><script>${PX_JS}</script><script>${CT_JS}</script>
 <header><a href="https://adultmovie.top/" class="logo">AdultMovie.top</a><button type="button" class="watch-search-toggle" id="watchSearchToggle" aria-label="Open search" aria-expanded="false" onclick="toggleWatchSearch()">⌕</button><form class="watch-search search-hidden" onsubmit="event.preventDefault();searchVideos()"><input id="watchSearchInput" type="search" autocomplete="off" placeholder="Search videos by title..." aria-label="Search videos"><button type="submit">Search</button></form><a href="https://adultmovie.top/" class="back-btn">← Home</a></header>
 <div class="wrap">
@@ -607,6 +609,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 <div class="quality-bar" id="qualityBar" style="display:none"><select id="qualitySelect" aria-label="Video quality"><option value="hls">Ultra HD</option><option value="hd">HD</option></select></div>
 <div class="video-error" id="videoError"><h3>⚠️ Video Not Loading</h3><p>Try reloading or pick another video.</p><button onclick="location.reload()">🔄 Reload</button></div>
 </div>
+<div class="dl-row"><button type="button" class="dl-btn" onclick="ampDownload(this)">⬇ Download HD</button><button type="button" class="dl-btn dl-uhd" onclick="ampDownload(this,'uhd')">⬇ Ultra HD</button><span class="dl-note">Free download from AdultMovie.top</span></div>
 <h1 class="title" id="t">${escHtml(title)}</h1>
 <p class="seo-description">${escHtml(seoW.text)}${dSentence ? " " + escHtml(dSentence) : ""}</p>${detailsBox}${seoW.tabs.length ? `<p class="seo-description">Tags: ${seoW.tabs.map(t => `<a href="/tag/${tagSlug(t.label)}" style="color:#ff6b8a">${escHtml(t.label)}</a>`).join(", ")}</p>` : ""}
 <div class="meta" id="metaBar"></div>
@@ -863,7 +866,7 @@ function playContent(){
   var v=document.createElement("video");
   var hasUltra=!!(movieData&&movieData.hlsUrl)&&retryCount===0;
   activeQuality=hasUltra?"hls":"hd";
-  v.controls=true;v.autoplay=false;v.playsInline=true;v.preload="auto";
+  v.controls=false;v.autoplay=false;v.playsInline=true;v.preload="auto";
   v.style.cssText="width:100%;height:100%;object-fit:contain;background:#000";
   videoEl=v;
   var finished=false;
@@ -881,7 +884,7 @@ function playContent(){
   v.onerror=function(){finish("retry")};v.onloadeddata=function(){finish("ok")};v.oncanplay=function(){finish("ok")};
   setTimeout(function(){if(!finished&&v.readyState<2)finish("retry")},10000);
   attachRecovery(v);
-  pb.appendChild(v);trackView();
+  pb.appendChild(v);try{amSkin(v)}catch(e){v.controls=true}trackView();
   var qs=$("qualitySelect");
   var hasHD=!!(movieData&&movieData.contentUrl);
   var hasHLS=hasUltra;
@@ -908,6 +911,88 @@ function playContent(){
   }
   try{fetch(API_BASE + "/api/ads").then(function(r){return r.json()}).then(function(ad){if(localStorage.getItem("admin_token"))return;if(ad.top)injectAds("watchTopAd",ad.top);if(ad.middle)injectAds("adBox",ad.middle);if(ad.sponsor)injectAds("watchSponsorAd",ad.sponsor);if(ad.footer)injectAds("watchFooterAd",ad.footer);else if(ad.code)injectAds("watchFooterAd",ad.code)})}catch(e){}
 }
+// ===== AM custom player skin =====
+function ampFmt(s){s=Math.max(0,Math.floor(s||0));var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+":"+(m<10?"0":""):"")+m+":"+(x<10?"0":"")+x}
+function amSkin(v){
+  var pb=$("pb"),wrap=$("playerWrap");if(!pb||!wrap)return;
+  var old=document.getElementById("ampUI");if(old)old.remove();
+  var ui=document.createElement("div");ui.id="ampUI";ui.className="amp";
+  ui.innerHTML='<div class="amp-tap" id="ampTap"></div>'
+   +'<div class="amp-flash amp-l" id="ampFL">⏪ 10s</div><div class="amp-flash amp-r" id="ampFR">10s ⏩</div>'
+   +'<div class="amp-msg" id="ampMsg"></div>'
+   +'<button class="amp-big" id="ampBig" aria-label="Play">▶</button>'
+   +'<div class="amp-bar">'
+   +'<div class="amp-seek" id="ampSeek"><div class="amp-buf" id="ampBuf"></div><div class="amp-prog" id="ampProg"></div><div class="amp-knob" id="ampKnob"></div><div class="amp-tip" id="ampTip">0:00</div></div>'
+   +'<div class="amp-row">'
+   +'<button class="amp-btn" id="ampPlay" aria-label="Play">▶</button>'
+   +'<button class="amp-btn" id="ampBack" aria-label="Back 10 seconds">-10</button>'
+   +'<button class="amp-btn" id="ampFwd" aria-label="Forward 10 seconds">+10</button>'
+   +'<button class="amp-btn" id="ampMute" aria-label="Mute">🔊</button>'
+   +'<span class="amp-time" id="ampTime">0:00 / 0:00</span>'
+   +'<span class="amp-sp"></span>'
+   +'<button class="amp-btn" id="ampSpeed" aria-label="Speed">1x</button>'
+   +'<button class="amp-btn" id="ampDl" aria-label="Download">⬇</button>'
+   +'<button class="amp-btn" id="ampFs" aria-label="Fullscreen">⛶</button>'
+   +'</div></div>';
+  pb.appendChild(ui);
+  var g=function(i){return document.getElementById(i)};
+  var hideT=null,lastTap=0,tapT=null,dragging=false,id=movieData&&movieData.id,posKey="am_pos_"+id,saveT=0;
+  function setIcons(){var p=v.paused;g("ampPlay").textContent=p?"▶":"❚❚";g("ampBig").textContent=p?"▶":"❚❚";g("ampBig").style.display=p?"flex":"none";g("ampMute").textContent=(v.muted||v.volume===0)?"🔇":"🔊"}
+  function show(){wrap.classList.remove("amp-idle");if(hideT)clearTimeout(hideT);hideT=setTimeout(function(){if(!v.paused&&!dragging)wrap.classList.add("amp-idle")},3000)}
+  function toggle(){if(v.paused){if(typeof closeAd==="function"&&$("adOverlay").classList.contains("show"))return;v.play().catch(function(){})}else v.pause();show()}
+  function msg(t){var m=g("ampMsg");m.textContent=t;m.classList.add("on");setTimeout(function(){m.classList.remove("on")},1500)}
+  function skip(n){if(!isFinite(v.duration))return;v.currentTime=Math.max(0,Math.min(v.duration-0.5,v.currentTime+n));var f=g(n<0?"ampFL":"ampFR");f.classList.remove("on");void f.offsetWidth;f.classList.add("on");show()}
+  function upd(){var d=v.duration||0,c=v.currentTime||0;if(!dragging){var pc=d?c/d*100:0;g("ampProg").style.width=pc+"%";g("ampKnob").style.left=pc+"%"}g("ampTime").textContent=ampFmt(c)+" / "+ampFmt(d);try{if(v.buffered.length&&d)g("ampBuf").style.width=(v.buffered.end(v.buffered.length-1)/d*100)+"%"}catch(e){}
+    if(id&&d>60&&Date.now()-saveT>4000){saveT=Date.now();try{if(c>10&&c<d-15)localStorage.setItem(posKey,String(Math.floor(c)));else if(c>=d-15)localStorage.removeItem(posKey)}catch(e){}}}
+  v.addEventListener("play",function(){setIcons();show()});v.addEventListener("pause",function(){setIcons();wrap.classList.remove("amp-idle")});
+  v.addEventListener("timeupdate",upd);v.addEventListener("progress",upd);v.addEventListener("durationchange",upd);v.addEventListener("volumechange",setIcons);
+  v.addEventListener("ended",function(){try{localStorage.removeItem(posKey)}catch(e){}setIcons()});
+  var resumed=false;v.addEventListener("loadedmetadata",function(){if(resumed)return;resumed=true;try{var s=parseInt(localStorage.getItem(posKey)||"0");if(s>10&&v.duration&&s<v.duration-15){v.currentTime=s;msg("Resumed from "+ampFmt(s))}}catch(e){}upd()});
+  // tap / double tap
+  var tap=g("ampTap");
+  tap.addEventListener("click",function(e){var now=Date.now(),r=tap.getBoundingClientRect(),x=e.clientX-r.left;
+    if(now-lastTap<300){if(tapT){clearTimeout(tapT);tapT=null}if(x<r.width*0.4)skip(-10);else if(x>r.width*0.6)skip(10);else ampFull();lastTap=0;return}
+    lastTap=now;tapT=setTimeout(function(){tapT=null;var touch=window.matchMedia&&matchMedia("(hover:none)").matches;if(touch&&wrap.classList.contains("amp-idle")&&!v.paused){show()}else toggle()},300)});
+  g("ampBig").onclick=function(e){e.stopPropagation();toggle()};
+  g("ampPlay").onclick=toggle;g("ampBack").onclick=function(){skip(-10)};g("ampFwd").onclick=function(){skip(10)};
+  g("ampMute").onclick=function(){v.muted=!v.muted;if(!v.muted&&v.volume===0)v.volume=1;show()};
+  var speeds=[1,1.25,1.5,2,0.75],si=0;g("ampSpeed").onclick=function(){si=(si+1)%speeds.length;v.playbackRate=speeds[si];this.textContent=speeds[si]+"x";msg("Speed "+speeds[si]+"x");show()};
+  g("ampDl").onclick=function(){ampDownload(this);show()};
+  g("ampFs").onclick=function(){ampFull()};
+  // seek bar
+  var sk=g("ampSeek");
+  function pos(e){var r=sk.getBoundingClientRect(),cx=(e.touches&&e.touches[0]?e.touches[0].clientX:e.clientX);return Math.max(0,Math.min(1,(cx-r.left)/r.width))}
+  function prev(p){g("ampProg").style.width=p*100+"%";g("ampKnob").style.left=p*100+"%";var t=g("ampTip");t.textContent=ampFmt(p*(v.duration||0));t.style.left=p*100+"%"}
+  function start(e){if(!isFinite(v.duration))return;dragging=true;sk.classList.add("drag");prev(pos(e));show();e.preventDefault()}
+  function move(e){if(!dragging)return;prev(pos(e));e.preventDefault()}
+  function end(e){if(!dragging)return;dragging=false;sk.classList.remove("drag");var p=parseFloat(g("ampProg").style.width)/100;if(isFinite(v.duration))v.currentTime=p*v.duration;show()}
+  sk.addEventListener("mousedown",start);sk.addEventListener("touchstart",start,{passive:false});
+  document.addEventListener("mousemove",move);document.addEventListener("touchmove",move,{passive:false});
+  document.addEventListener("mouseup",end);document.addEventListener("touchend",end);
+  sk.addEventListener("mousemove",function(e){if(dragging)return;var p=pos(e),t=g("ampTip");t.textContent=ampFmt(p*(v.duration||0));t.style.left=p*100+"%"});
+  wrap.addEventListener("mousemove",show);
+  if(!window.__ampKeys){window.__ampKeys=1;document.addEventListener("keydown",function(e){var t=e.target&&e.target.tagName;if(t==="INPUT"||t==="TEXTAREA"||t==="SELECT"||!videoEl)return;var vv=videoEl;
+    if(e.key===" "||e.key==="k"){e.preventDefault();if(vv.paused)vv.play().catch(function(){});else vv.pause()}
+    else if(e.key==="ArrowRight"){e.preventDefault();var b=document.getElementById("ampFwd");if(b)b.click()}
+    else if(e.key==="ArrowLeft"){e.preventDefault();var c=document.getElementById("ampBack");if(c)c.click()}
+    else if(e.key==="f"){ampFull()}else if(e.key==="m"){vv.muted=!vv.muted}})}
+  setIcons();upd();
+}
+function ampFull(){var w=$("playerWrap");var fe=document.fullscreenElement||document.webkitFullscreenElement;
+  if(fe){(document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
+  var rq=w.requestFullscreen||w.webkitRequestFullscreen;
+  if(rq){var pr=rq.call(w);var lock=function(){try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock("landscape").catch(function(){})}catch(e){}};if(pr&&pr.then)pr.then(lock).catch(function(){});else lock()}
+  else if(videoEl&&videoEl.webkitEnterFullscreen){videoEl.webkitEnterFullscreen()}}
+var DL_AD_URL="https://apiguinee.org/4/e4b611bebf0bd668293e50437c6f331f";
+function ampDownload(btn,q){
+  if(!movieData)return;
+  if(DL_AD_URL){try{window.open(DL_AD_URL,"_blank")}catch(e){}}
+  if(btn&&btn.classList&&btn.classList.contains("dl-btn")){var ot=btn.textContent;btn.textContent="Starting...";setTimeout(function(){btn.textContent=ot},3000)}
+  var mm=document.getElementById("ampMsg");if(mm){mm.textContent="Download starting...";mm.classList.add("on");setTimeout(function(){mm.classList.remove("on")},2500)}
+  var a=document.createElement("a");a.href=API_BASE+"/api/download?id="+encodeURIComponent(movieData.id)+(q==="uhd"?"&q=uhd":"");a.setAttribute("download","");a.rel="nofollow";a.style.display="none";document.body.appendChild(a);
+  setTimeout(function(){a.click();setTimeout(function(){a.remove()},1000)},DL_AD_URL?400:0);
+}
+
 function switchQuality(q){
   if(!videoEl||!movieData)return;
   if(q==="hls"&&!movieData.hlsUrl){$("qualitySelect").value="hd";return}
@@ -1378,6 +1463,7 @@ function adminPage() {
   P.push('  var hdr=document.createElement("div");');
   P.push('  hdr.style.cssText="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center";');
   P.push('  hdr.innerHTML=\'<div style="font-size:14px;color:#888;flex:1">Total: \'+all.length+\'</div>\';');
+  P.push('  fetch(API_BASE+"/api/admin/downloads",{headers:{"X-Admin-Password":token}}).then(function(r){return r.json()}).then(function(d){if(d&&d.total!==undefined){var s=document.createElement("div");s.style.cssText="font-size:14px;color:#ff9800;margin-right:12px";s.textContent="Downloads: "+d.total+" (HD "+d.hd+", Ultra HD "+d.uhd+")";hdr.appendChild(s)}}).catch(function(){});');
   P.push('  var bmBtn=document.createElement("button");bmBtn.className="primary small";bmBtn.style.cssText="background:#9c27b0;margin:0";bmBtn.textContent="📌 Bookmarklet";bmBtn.onclick=function(){tab("bm")};');
   P.push('  var autoBtn=document.createElement("button");autoBtn.className="primary small";autoBtn.style.cssText="background:#00c853;margin:0";autoBtn.textContent="🚀 Auto Scrape ALL";autoBtn.onclick=function(){autoScrapeAll(all)};');
   P.push('  var refAll=document.createElement("button");refAll.className="primary small";refAll.style.cssText="background:#ff9800;margin:0";refAll.textContent="🔄 Server Refresh";refAll.onclick=refreshAllBtn;');
