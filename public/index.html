@@ -149,22 +149,29 @@ function bgScrape(movies){
   c.forEach(function(mv,i){setTimeout(function(){silentScrape(mv)},3000+i*2000)})
 }
 
+// Silent retry (3x) + timeout + same-origin fallback, safe storage
+var amLS={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+function amOnce(url,ms){return new Promise(function(res,rej){var done=false,ctl=null;try{ctl=new AbortController()}catch(e){}var t=setTimeout(function(){if(done)return;done=true;try{ctl&&ctl.abort()}catch(e){}rej(0)},ms);fetch(url,ctl?{signal:ctl.signal}:undefined).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){if(done)return;done=true;clearTimeout(t);res(j)},function(e){if(done)return;done=true;clearTimeout(t);rej(e)})})}
+async function amGetJSON(u){var alt=u.indexOf(DIRECT_API)===0?u.slice(DIRECT_API.length):u;var list=[[u,7000],[alt,7000],[u,10000]];for(var i=0;i<list.length;i++){try{var j=await amOnce(list[i][0],list[i][1]);if(j&&typeof j==="object")return j}catch(e){}if(i<list.length-1)await new Promise(function(r){setTimeout(r,500+i*700)})}throw new Error("load failed")}
 async function load(p){
   P=p;
-  try{var hm=await fetch(API_BASE + "/api/home-mode");var hmd=await hm.json();if(hmd.hidden){var gg=$("grid");gg.innerHTML="";gg.style.display="block";gg.innerHTML='<div style="min-height:55vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px"><div style="font-size:clamp(48px,12vw,110px);font-weight:900;letter-spacing:4px;color:#ff315f;text-shadow:0 0 25px rgba(255,49,95,.3);">COMING SOON</div></div>';$("pager").innerHTML="";var rm=document.getElementById("randomMiddleBanner");if(rm)rm.remove();if(MIDDLE_AD_CODE)injectAds("adMiddle",MIDDLE_AD_CODE);return;}$("grid").style.display="";}catch(e){}
   var u=API_BASE+"/api/movies?page="+p+"&seed="+encodeURIComponent(SEED);
   var w=getWatched().join(",");
   if(w)u+="&watched="+encodeURIComponent(w);
   if(S)u+="&search="+encodeURIComponent(S);
+  var moviesP=amGetJSON(u);moviesP.catch(function(){});
+    try{var hm=await fetch(API_BASE + "/api/home-mode");var hmd=await hm.json();if(hmd.hidden){var gg=$("grid");gg.innerHTML="";gg.style.display="block";gg.innerHTML='<div style="min-height:55vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px"><div style="font-size:clamp(48px,12vw,110px);font-weight:900;letter-spacing:4px;color:#ff315f;text-shadow:0 0 25px rgba(255,49,95,.3);">COMING SOON</div></div>';$("pager").innerHTML="";var rm=document.getElementById("randomMiddleBanner");if(rm)rm.remove();if(MIDDLE_AD_CODE)injectAds("adMiddle",MIDDLE_AD_CODE);return;}$("grid").style.display="";}catch(e){}
+  var ck="am_list_"+p+"_"+S.toLowerCase(),d=null;
+  try{d=await moviesP}catch(e0){d=null}
+  if(d&&d.items&&d.items.length){if(!S&&p<=3)amLS.set(ck,JSON.stringify({t:Date.now(),d:d}))}
+  else if(!d){try{var cc=JSON.parse(amLS.get(ck)||"null");if(cc&&cc.d&&cc.d.items)d=cc.d}catch(e2){}}
+  if(!d){if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button></div>';return}
   try{
-    var r,d;
-    try{r=await fetch(u);if(!r.ok)throw 0;d=await r.json()}
-    catch(e1){r=await fetch(u.slice(DIRECT_API.length));d=await r.json()}
     var g=$("grid");
     g.innerHTML="";
     if(!d.items||!d.items.length){if(S){goHomeSoon('No videos found for "'+S+'"');return}g.innerHTML='<div class="empty">No videos</div>';$("pager").innerHTML="";return}
     var ws={};getWatched().forEach(function(x){ws[String(x)]=1});
-    d.items.forEach(function(m){
+    d.items.forEach(function(m){try{
       var a=document.createElement("div");
       a.className="card";
       var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";
@@ -226,8 +233,8 @@ async function load(p){
       };
 
       g.appendChild(a);
-    });
-    if(AD_FRAME_URL&&!S&&!localStorage.getItem("admin_token")){
+    }catch(ec){}});
+    try{if(AD_FRAME_URL&&!S&&!amLS.get("admin_token")){
       var adCard=document.createElement("div");
       adCard.className="card";
       adCard.style.cursor="default";
@@ -237,9 +244,9 @@ async function load(p){
       // Sponsored card stays in its original fixed position (after the third video card)
       var kids=g.children;
       g.insertBefore(adCard,kids[Math.min(3,kids.length)]);
-    }
-    placeRandomMiddleBanner();
-    pager(d.page,d.totalPages);
+    }}catch(ea){}
+    try{placeRandomMiddleBanner()}catch(eb){}
+    try{pager(d.page,d.totalPages)}catch(ep){}
     try{bgScrape(d.items)}catch(e){}
   }catch(e){if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button></div>'}
 }
