@@ -151,12 +151,12 @@ function bgScrape(movies){
 
 // Silent retry (3x) + timeout + same-origin fallback, safe storage
 window.__amE=[];var amLS={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-function amOnce(url,ms){return new Promise(function(res,rej){var done=false,ctl=null;try{ctl=new AbortController()}catch(e){}var t=setTimeout(function(){if(done)return;done=true;try{ctl&&ctl.abort()}catch(e){}window.__amE.push("T"+ms);rej(0)},ms);fetch(url,ctl?{signal:ctl.signal}:undefined).then(function(r){if(!r.ok){window.__amE.push("S"+r.status);throw 0}return r.json()}).then(function(j){if(done)return;done=true;clearTimeout(t);res(j)},function(e){if(done)return;done=true;clearTimeout(t);if(e!==0)window.__amE.push((e&&(e.name+":"+e.message)||String(e)).slice(0,60));rej(e)})})}
-async function amGetJSON(u){var alt=u.indexOf(DIRECT_API)===0?u.slice(DIRECT_API.length):u;var list=[[u,7000],[alt,7000],[u,10000]];for(var i=0;i<list.length;i++){try{var j=await amOnce(list[i][0],list[i][1]);if(j&&typeof j==="object")return j}catch(e){}if(i<list.length-1)await new Promise(function(r){setTimeout(r,500+i*700)})}throw new Error("load failed")}
+function amOnce(url,ms){return new Promise(function(res,rej){var done=false,ctl=null;try{ctl=new AbortController()}catch(e){}var t=setTimeout(function(){if(done)return;done=true;try{ctl&&ctl.abort()}catch(e){}window.__amE.push("T"+ms);rej(0)},ms);fetch(url,ctl?{signal:ctl.signal}:undefined).then(function(r){if(!r.ok){window.__amE.push("S"+r.status);if(r.status===414||r.status===431)window.__am414=1;throw 0}return r.json()}).then(function(j){if(done)return;done=true;clearTimeout(t);res(j)},function(e){if(done)return;done=true;clearTimeout(t);if(e!==0)window.__amE.push((e&&(e.name+":"+e.message)||String(e)).slice(0,60));rej(e)})})}
+async function amGetJSON(u){var alt=u.indexOf(DIRECT_API)===0?u.slice(DIRECT_API.length):u;var list=[[u,7000],[alt,7000],[u,10000]];for(var i=0;i<list.length;i++){if(window.__am414){list[i][0]=list[i][0].replace(/&watched=[^&]*/,"")}try{var j=await amOnce(list[i][0],list[i][1]);if(j&&typeof j==="object")return j}catch(e){}if(i<list.length-1)await new Promise(function(r){setTimeout(r,500+i*700)})}throw new Error("load failed")}
 async function load(p){
   P=p;
   var u=API_BASE+"/api/movies?page="+p+"&seed="+encodeURIComponent(SEED);
-  var w=getWatched().join(",");
+  var w=getWatched().slice(-60).join(",");
   if(w)u+="&watched="+encodeURIComponent(w);
   if(S)u+="&search="+encodeURIComponent(S);
   var moviesP=amGetJSON(u);moviesP.catch(function(){});
@@ -165,7 +165,7 @@ async function load(p){
   try{d=await moviesP}catch(e0){d=null}
   if(d&&d.items&&d.items.length){if(!S&&p<=3)amLS.set(ck,JSON.stringify({t:Date.now(),d:d}))}
   else if(!d){try{var cc=JSON.parse(amLS.get(ck)||"null");if(cc&&cc.d&&cc.d.items)d=cc.d}catch(e2){}}
-  if(!d){if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button><div style="font-size:11px;color:#666;margin-top:8px">'+esc(window.__amE.join(" | "))+'</div></div>';return}
+  if(!d){if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button></div>';return}
   try{
     var g=$("grid");
     g.innerHTML="";
@@ -248,7 +248,7 @@ async function load(p){
     try{placeRandomMiddleBanner()}catch(eb){}
     try{pager(d.page,d.totalPages)}catch(ep){}
     try{bgScrape(d.items)}catch(e){}
-  }catch(e){try{window.__amE.push("R:"+(e&&e.message||e))}catch(x){}if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button><div style="font-size:11px;color:#666;margin-top:8px">'+esc(window.__amE.join(" | "))+'</div></div>'}
+  }catch(e){try{window.__amE.push("R:"+(e&&e.message||e))}catch(x){}if(S){goHomeSoon("Search failed");return}$("grid").innerHTML='<div class="empty">Loading problem. <button onclick="location.reload()" style="margin-left:8px;padding:6px 14px;border:0;border-radius:8px;background:#ff315f;color:#fff;font-weight:700">Retry</button></div>'}
 }
 function pager(c,t){["pagerTop","pager"].forEach(function(id){var el=$(id);if(!el)return;el.innerHTML="";if(!t||t<=1)return;
 function btn(txt,pg,dis,act){var b=document.createElement("button");b.textContent=txt;if(dis)b.disabled=true;if(act)b.classList.add("active");if(!dis&&!act)b.onclick=function(){load(pg);window.scrollTo({top:0,behavior:"smooth"})};el.appendChild(b)}
