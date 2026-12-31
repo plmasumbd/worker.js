@@ -999,7 +999,11 @@ function amSkin(v){
     if(gs.mode==="br"){br=Math.max(0.3,Math.min(1.8,gs.br0-dy/gs.h*1.5));applyFx();indShow("☀ "+Math.round(br*100)+"%")}
     else if(gs.mode==="vol"){var nv=Math.max(0,Math.min(1,gs.vol0-dy/gs.h*1.5));v.volume=nv;v.muted=nv===0;indShow((nv===0?"🔇 ":"🔊 ")+Math.round(nv*100)+"%")}
     else if(gs.mode==="seek"&&isFinite(v.duration)){var nt=Math.max(0,Math.min(v.duration-0.5,gs.ct0+dx/gs.w*90));gs.nt=nt;var df=Math.round(nt-gs.ct0);indShow((df>=0?"+":"")+df+"s  "+ampFmt(nt))}},{passive:false});
-  tap.addEventListener("touchend",function(e){if(holdT){clearTimeout(holdT);holdT=null}if(!gs)return;if(gs.mode==="hold"){v.playbackRate=holdRate;ind.classList.remove("on")}if(moved){tap._mv=Date.now();moved=false}if(gs.mode==="seek"&&gs.nt!==undefined)v.currentTime=gs.nt;if(e.touches.length===0)gs=null},{passive:true});
+  function holdEnd(){if(holdT){clearTimeout(holdT);holdT=null}if(gs&&gs.mode==="hold"){v.playbackRate=holdRate;ind.classList.remove("on");tap._mv=Date.now();moved=false;gs=null;return true}return false}
+  tap.addEventListener("touchcancel",function(){holdEnd();if(gs&&gs.mode==="seek"&&gs.nt!==undefined)v.currentTime=gs.nt;gs=null;moved=false});
+  document.addEventListener("touchend",function(e){if(e.touches.length===0)holdEnd()},{passive:true});
+  v.addEventListener("pause",function(){if(v.playbackRate===2&&holdRate!==2&&ind.textContent.indexOf("2x")===0){v.playbackRate=holdRate;ind.classList.remove("on")}});
+  tap.addEventListener("touchend",function(e){if(holdEnd())return;if(!gs)return;if(moved){tap._mv=Date.now();moved=false}if(gs.mode==="seek"&&gs.nt!==undefined)v.currentTime=gs.nt;if(e.touches.length===0)gs=null},{passive:true});
   (function(){var mt=null,on=false,pr=1;tap.addEventListener("mousedown",function(){if(v.paused)return;mt=setTimeout(function(){on=true;pr=v.playbackRate;v.playbackRate=2;ind.textContent="2x ▶▶";ind.classList.add("on")},500)});function up(){if(mt){clearTimeout(mt);mt=null}if(on){on=false;v.playbackRate=pr;ind.classList.remove("on");tap._mv=Date.now()}}tap.addEventListener("mouseup",up);tap.addEventListener("mouseleave",up)})();
   ui.addEventListener("dblclick",function(){if(zoom!==1){zoom=1;applyFx();indShow("Zoom 1x")}});
   setIcons();upd();
