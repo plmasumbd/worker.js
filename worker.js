@@ -126,7 +126,7 @@ header a.logo{color:#ff315f;font-size:23px;font-weight:800;text-decoration:none;
 .thumb video.preview-video.active{opacity:1}
 .play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:50px;height:50px;background:rgba(255,0,64,.9);border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;z-index:3;transition:opacity .25s}
 .card:hover .thumb .play{opacity:0}
-.views-badge{position:absolute;bottom:6px;left:6px;background:rgba(0,0,0,.75);color:#fff;font-size:11px;padding:3px 8px;border-radius:4px;z-index:4}
+.views-badge{position:absolute;bottom:6px;left:6px;background:rgba(0,0,0,.75);color:#fff;font-size:11px;padding:3px 8px;border-radius:4px;z-index:4}.dur-badge{position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.8);color:#fff;font-size:11px;font-weight:700;padding:3px 6px;border-radius:4px;z-index:4;pointer-events:none}
 .watched-badge{position:absolute;top:6px;right:6px;background:#00c853;color:#000;font-size:11px;font-weight:bold;padding:3px 8px;border-radius:10px;z-index:4}
 .info{padding:12px}.info h3{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pager{display:flex;justify-content:center;gap:8px;margin-top:40px;flex-wrap:wrap}.pager button{padding:10px 16px;background:#1c1c1c;color:#eee;border:1px solid #333;border-radius:6px;cursor:pointer}
@@ -149,7 +149,7 @@ function goHomeSoon(msg){
   HOME_REDIRECT_TIMER=setInterval(function(){secs--;var el=$("goHomeSecs");if(el)el.textContent=secs;if(secs<=0){clearInterval(HOME_REDIRECT_TIMER);location.href="/"}},1000);
 }
 function $(i){return document.getElementById(i)}
-function getWatched(){try{return JSON.parse(localStorage.getItem("watched_ids")||"[]")}catch(e){return[]}}
+function getWatched(){try{return JSON.parse(localStorage.getItem("watched_ids")||"[]")}catch(e){return[]}}function fmtDur(s){s=Math.round(Number(s)||0);if(s<=0)return"";var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+":"+(m<10?"0":""):"")+m+":"+(x<10?"0":"")+x}
 function fmt(n){n=parseInt(n)||0;if(n>=1e6)return(n/1e6).toFixed(1)+"M";if(n>=1e3)return(n/1e3).toFixed(1)+"K";return n}
 function esc(s){return String(s).replace(/[&<>]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
 function toggleHomeSearch(){var f=$("searchInput").closest("form"),b=$("homeSearchToggle"),closed=f.classList.toggle("search-hidden");b.setAttribute("aria-expanded",String(!closed));b.setAttribute("aria-label",closed?"Open search":"Close search");if(!closed)setTimeout(function(){$("searchInput").focus()},220)}
@@ -263,20 +263,21 @@ async function load(p){
   if(w)u+="&watched="+encodeURIComponent(w);
   if(S)u+="&search="+encodeURIComponent(S);
   try{
-    var r,d;
-    try{r=await fetch(u);if(!r.ok)throw 0;d=await r.json()}
-    catch(e1){r=await fetch(u.slice(DIRECT_API.length));d=await r.json()}
+    var r,d=null,_pw=0;
+    try{r=await fetch(API_BASE+"/api/movies/list",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:p,seed:SEED,search:S||"",watched:getWatched()})});if(!r.ok)throw 0;d=await r.json();if(!d||!d.items)throw 0;_pw=1}catch(e0){d=null}
+    if(!d){try{r=await fetch(u);if(!r.ok)throw 0;d=await r.json()}
+    catch(e1){r=await fetch(u.slice(DIRECT_API.length));d=await r.json()}}
     var g=$("grid");
     g.innerHTML="";
     if(!d.items||!d.items.length){if(S){goHomeSoon('No videos found for "'+S+'"');return}g.innerHTML='<div class="empty">No videos</div>';$("pager").innerHTML="";return}
-    var ws={};getWatched().forEach(function(x){ws[String(x)]=1});
+    var ws={};getWatched().forEach(function(x){ws[String(x)]=1});var _nw=d.items.filter(function(m){return !ws[String(m.id)]});if(!_pw&&_nw.length)d.items=_nw;
     d.items.forEach(function(m){
       var a=document.createElement("div");
       a.className="card";
       var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";
       var badge=ws[String(m.id)]?'<div class="watched-badge">✓ Watched</div>':"";
       var v=m.views||(Math.floor(Math.random()*4500)+500);
-      a.innerHTML='<div class="thumb" style="'+s+'">'+badge+'<div class="views-badge">👁 '+fmt(v)+'</div><div class="play">▶</div></div><div class="info"><h3>'+esc(m.title)+'</h3></div>';
+      a.innerHTML='<div class="thumb" style="'+s+'">'+badge+'<div class="views-badge">👁 '+fmt(v)+'</div>'+(fmtDur(m.duration)?'<div class="dur-badge">'+fmtDur(m.duration)+'</div>':'')+'<div class="play">▶</div></div><div class="info"><h3>'+esc(m.title)+'</h3></div>';
       a.onclick=function(){location.href="/watch?id="+m.id};
 
       // ✅ 5s HOVER PREVIEW (retry + proxy fallback, mobile tap reset)
@@ -814,8 +815,8 @@ async function loadData(){
 
 function trackView(){if(!movieData)return;fetch(API_BASE + "/api/movies/track-view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:movieData.id})}).then(function(r){return r.json()}).then(function(d){if(d.success&&d.views){movieData.views=d.views;renderMeta()}}).catch(function(){})}
 function renderMeta(){if(!movieData)return;$("metaBar").innerHTML='<span class="views">👁️ '+fmt(movieData.views||0)+' views</span>'}
-async function loadRelated(){if(!id)return;try{var r=await fetch(API_BASE + "/api/movies/related?id="+encodeURIComponent(id));if(!r.ok)throw new Error("Related request failed");var d=await r.json();var g=$("relatedGrid");g.innerHTML="";if(!d.items||!d.items.length){g.innerHTML='<p style="color:#777">No similar videos found</p>';return}d.items.forEach(function(m){var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+encodeURIComponent(m.id);a.style.position="relative";var s=m.thumbnail?"background-image:url('"+String(m.thumbnail).replace(/'/g,"%27")+"')":"";a.innerHTML='<div class="rthumb" style="'+s+'"></div><div class="rinfo"><h4>'+esc(m.title||"")+'</h4><div class="rviews">👁 '+fmt(m.views||0)+'</div></div>';var v=null,t=null;function start(){if(v||!m.previewUrl)return;v=document.createElement("video");v.muted=true;v.loop=true;v.playsInline=true;v.preload="metadata";v.src=m.previewUrl;v.style.cssText="position:absolute;inset:0;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#000";v.onerror=function(){if(v){v.remove();v=null}};a.querySelector(".rthumb").appendChild(v);v.play().catch(function(){})}function stop(){if(t){clearTimeout(t);t=null}if(v){v.pause();v.remove();v=null}}a.addEventListener("mouseenter",function(){if(m.previewUrl)t=setTimeout(start,350)});a.addEventListener("mouseleave",stop);a.addEventListener("touchstart",function(){start();setTimeout(stop,4000)},{passive:true});g.appendChild(a)})}catch(e){var g=$("relatedGrid");if(g)g.innerHTML='<p style="color:#999">Could not load similar videos</p>'}}
-async function loadTrending(){try{var r=await fetch(API_BASE + "/api/movies/trending");var d=await r.json();var g=$("trendingList");g.innerHTML="";if(!d.items)return;d.items.forEach(function(m,i){var a=document.createElement("a");a.className="tcard";a.href="/watch?id="+m.id;var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";a.innerHTML='<div class="tthumb" style="'+s+'"><div class="tnum">#'+(i+1)+'</div></div><div class="tinfo"><h4>'+esc(m.title)+'</h4><div class="tviews">👁 '+fmt(m.views||0)+' views</div></div>';g.appendChild(a)})}catch(e){}}
+async function loadRelated(){if(!id)return;try{var r=await fetch(API_BASE + "/api/movies/related?id="+encodeURIComponent(id));if(!r.ok)throw new Error("Related request failed");var d=await r.json();var g=$("relatedGrid");g.innerHTML="";if(!d.items||!d.items.length){g.innerHTML='<p style="color:#777">No similar videos found</p>';return}d.items.forEach(function(m){var a=document.createElement("a");a.className="rcard";a.href="/watch?id="+encodeURIComponent(m.id);a.style.position="relative";var s=m.thumbnail?"background-image:url('"+String(m.thumbnail).replace(/'/g,"%27")+"')":"";var _d=(function(x){x=Math.round(Number(x)||0);if(x<=0)return"";var h=Math.floor(x/3600),mm=Math.floor(x%3600/60),ss=x%60;return(h?h+":"+(mm<10?"0":""):"")+mm+":"+(ss<10?"0":"")+ss})(m.duration);a.innerHTML='<div class="rthumb" style="position:relative;'+s+'">'+(_d?'<span style="position:absolute;bottom:5px;right:5px;background:rgba(0,0,0,.8);color:#fff;font-size:11px;font-weight:700;padding:2px 5px;border-radius:4px;z-index:3">'+_d+'</span>':'')+'</div><div class="rinfo"><h4>'+esc(m.title||"")+'</h4><div class="rviews">👁 '+fmt(m.views||0)+'</div></div>';var v=null,t=null;function start(){if(v||!m.previewUrl)return;v=document.createElement("video");v.muted=true;v.loop=true;v.playsInline=true;v.preload="metadata";v.src=m.previewUrl;v.style.cssText="position:absolute;inset:0;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#000";v.onerror=function(){if(v){v.remove();v=null}};a.querySelector(".rthumb").appendChild(v);v.play().catch(function(){})}function stop(){if(t){clearTimeout(t);t=null}if(v){v.pause();v.remove();v=null}}a.addEventListener("mouseenter",function(){if(m.previewUrl)t=setTimeout(start,350)});a.addEventListener("mouseleave",stop);a.addEventListener("touchstart",function(){start();setTimeout(stop,4000)},{passive:true});g.appendChild(a)})}catch(e){var g=$("relatedGrid");if(g)g.innerHTML='<p style="color:#999">Could not load similar videos</p>'}}
+async function loadTrending(){try{var r=await fetch(API_BASE + "/api/movies/trending");var d=await r.json();var g=$("trendingList");g.innerHTML="";if(!d.items)return;d.items.forEach(function(m,i){var a=document.createElement("a");a.className="tcard";a.href="/watch?id="+m.id;var s=m.thumbnail?"background-image:url('"+m.thumbnail+"')":"";a.innerHTML='<div class="tthumb" style="'+s+'"><div class="tnum">#'+(i+1)+'</div>'+(function(t){return t?'<span style="position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,.8);color:#fff;font-size:10px;font-weight:700;padding:1px 4px;border-radius:3px">'+t+'</span>':''})((function(x){x=Math.round(Number(x)||0);if(x<=0)return"";var h=Math.floor(x/3600),mm=Math.floor(x%3600/60),ss=x%60;return(h?h+":"+(mm<10?"0":""):"")+mm+":"+(ss<10?"0":"")+ss})(m.duration))+'</div><div class="tinfo"><h4>'+esc(m.title)+'</h4><div class="tviews">👁 '+fmt(m.views||0)+' views</div></div>';g.appendChild(a)})}catch(e){}}
 
 async function loadBottomAdFrame(){
   if(localStorage.getItem("admin_token"))return;
@@ -1555,6 +1556,7 @@ function tagSlug(label) { return String(label || "").toLowerCase().replace(/[^a-
 function escH(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
 function decH(v) { return String(v || "").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10FFFF, Number(n)))); }
 
+function durTag(x){x=Math.round(Number(x)||0);if(x<=0)return "";const h=Math.floor(x/3600),mm=Math.floor(x%3600/60),ss=x%60;return '<span style="position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.8);color:#fff;font-size:12px;font-weight:700;padding:2px 6px;border-radius:4px;z-index:2">'+(h?h+":"+(mm<10?"0":""):"")+mm+":"+(ss<10?"0":"")+ss+'</span>';}
 async function tagPage(slug, page) {
   const tabs = await getTabs();
   const tab = tabs.find(t => tagSlug(t.label) === String(slug || "").toLowerCase());
@@ -1571,7 +1573,7 @@ async function tagPage(slug, page) {
   const canonical = page > 1 ? base + "?page=" + page : base;
   const titleTxt = label + " Videos" + (page > 1 ? " - Page " + page : "") + " - Free HD | AdultMovie";
   const descTxt = "Watch " + (Number(data.total) || items.length) + " free " + label + " videos in HD on AdultMovie. New " + label + " videos added daily" + (items[0] ? ", including " + items.slice(0, 3).map(m => decH(m.title)).join(", ") : "") + ".";
-  const cards = items.map(m => '<a class="card" href="/watch?id=' + encodeURIComponent(m.id) + '"><div class="th"><img src="' + escH(String(m.thumbnail || "")) + '" alt="' + escH(decH(m.title)) + '" loading="lazy" width="320" height="180"></div><h2>' + escH(decH(m.title)) + '</h2><div class="v">👁 ' + escH(Number(m.views) || 0) + '</div></a>').join("");
+  const cards = items.map(m => '<a class="card" href="/watch?id=' + encodeURIComponent(m.id) + '"><div class="th" style="position:relative">' + durTag(m.duration) + '<img src="' + escH(String(m.thumbnail || "")) + '" alt="' + escH(decH(m.title)) + '" loading="lazy" width="320" height="180"></div><h2>' + escH(decH(m.title)) + '</h2><div class="v">👁 ' + escH(Number(m.views) || 0) + '</div></a>').join("");
   let pager = "";
   if (totalPages > 1) {
     const link = n => '<a href="' + (n > 1 ? "/tag/" + tagSlug(label) + "?page=" + n : "/tag/" + tagSlug(label)) + '"' + (n === page ? ' class="on"' : "") + ">" + n + "</a>";
