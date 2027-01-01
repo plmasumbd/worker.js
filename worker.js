@@ -60,7 +60,15 @@ export default {
     if (p === "/privacy" || p === "/privacy/") return legalPage("privacy");
     if (p === "/terms" || p === "/terms/") return legalPage("terms");
     if (p === "/partners" || p === "/partners/") return withPartners(html(partnersPage()), env);
-    if (p === "/") return withPartners(html(homePage()), env);
+    if (p === "/") {
+      // Search result pages (/?search=...) are thin/duplicate: keep them out of Google, links still followed
+      if ((url.searchParams.get("search") || "").trim()) {
+        const r0 = await withPartners(html(homePage().replace('<meta name="robots" content="index,follow,max-image-preview:large">', '<meta name="robots" content="noindex,follow">')), env);
+        const h0 = new Headers(r0.headers); h0.set("X-Robots-Tag", "noindex, follow");
+        return new Response(r0.body, { status: r0.status, headers: h0 });
+      }
+      return withPartners(html(homePage()), env);
+    }
     if (p === "/admin") return html(adminPage());
     if (p === "/watch") return withPartners(await watchPage(url.searchParams.get("id"), env), env);
     if (p === "/embed") return await embedPage(url.searchParams.get("id"));
@@ -1225,9 +1233,9 @@ async function sitemapIndex() {
     return new Response("Sitemap backend unavailable", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
   const now = new Date().toISOString();
-  const parts = ['<sitemap><loc>https://adultmovie.top/sitemap-pages.xml</loc><lastmod>' + now + '</lastmod></sitemap>'];
+  const parts = ['<sitemap><loc>https://adultmovie.top/sitemap-pages.xml</loc></sitemap>'];
   const chunks = Math.ceil(totalPages / SM_PAGES);
-  for (let i = 1; i <= chunks; i++) parts.push('<sitemap><loc>https://adultmovie.top/sitemap-' + i + '.xml</loc><lastmod>' + now + '</lastmod></sitemap>');
+  for (let i = 1; i <= chunks; i++) parts.push('<sitemap><loc>https://adultmovie.top/sitemap-' + i + '.xml</loc></sitemap>');
   return new Response('<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + parts.join("") + '</sitemapindex>', { headers: SM_HEAD });
 }
 async function sitemapPages() {
